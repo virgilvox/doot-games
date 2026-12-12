@@ -269,6 +269,7 @@ const SCENARIOS: Scenario[] = [
             display: (Math.round((6.8 - i * 0.35) * 10) / 10).toFixed(1),
             place: `#${i + 1}`,
             note: '',
+            image: pic(['#2f9e44', '#1971c2', '#e8590c', '#9c36b5', '#c2255c'][i % 5] as string, String(i + 1)),
             ...(i === 0 ? { correct: true } : {}),
           })),
         },

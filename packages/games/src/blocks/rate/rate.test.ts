@@ -148,7 +148,7 @@ describe('rate results always show what the room rated', () => {
 
   it('still shows the award as well, so the headline result is not lost', () => {
     const frag = rateBlock.aggregate?.(ctxFor([round('A', [9]), round('B', [2])]) as never)
-    expect(frag?.awards?.[0]?.label).toBe('Top rated Hotness')
+    expect(frag?.awards?.[0]?.label).toBe('Top rated · Hotness')
     expect(frag?.awards?.[0]?.subject).toBe('A')
   })
 

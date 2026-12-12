@@ -166,9 +166,21 @@ function makeBot(code, name, relays, rounds) {
     }
     if (!input) return
     done.add(i)
-    setTimeout(() => p.submit(input), 200 + Math.random() * 1200)
+    setTimeout(() => {
+      p.submit(input)
+      record(i, name, input)
+    }, 200 + Math.random() * 1200)
   })
   return { p, off }
+}
+
+/** Every answer every player sent, by round: round index -> Map(name -> input). The
+ *  TV's tallies are checked against this, so a lost or double-counted answer fails. */
+const ledger = new Map()
+let roomSize = 0
+function record(i, name, input) {
+  if (!ledger.has(i)) ledger.set(i, new Map())
+  ledger.get(i).set(name, input)
 }
 
 async function shot(page, name) {
@@ -196,6 +208,37 @@ async function hostClip(page) {
     out.doc = document.documentElement.scrollHeight - document.documentElement.clientHeight
     return out
   })
+}
+
+/** The TV's numbers at a reveal must be exactly what the ledger says was sent. */
+async function checkTally(host, round, i, tag) {
+  const answers = [...(ledger.get(i)?.values() ?? [])]
+  if (round.block === 'guess') {
+    const correct = round.content.correct ?? 0
+    const want = answers.filter((a) => a.choice === correct).length
+    const text = ((await host.textContent('.ac-num').catch(() => '')) ?? '').trim()
+    const line = ((await host.locator('.ac-num').locator('..').textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ')
+    const of = Number(line.match(/of\s+(\d+)/)?.[1])
+    ok(Number(text) === want && of === answers.length, `${tag}: TV says ${text} of ${of} got it; the ledger says ${want} of ${answers.length}`)
+  } else if (round.block === 'poll') {
+    const want = round.content.options.map((_, k) => answers.filter((a) => a.choice === k).length)
+    const got = (await host.locator('.ocount').allTextContents()).map((t) => Number(t.trim()))
+    ok(JSON.stringify(got) === JSON.stringify(want), `${tag}: poll counts ${JSON.stringify(got)} match the votes sent ${JSON.stringify(want)}`)
+  } else if (round.block === 'rate') {
+    const cat = round.content.categories[0].id
+    const vals = answers.map((a) => a.ratings[cat])
+    const mean = vals.reduce((x, y) => x + y, 0) / vals.length
+    const n = ((await host.textContent('.rc-n').catch(() => '')) ?? '').trim()
+    const num = ((await host.textContent('.rc-num').catch(() => '')) ?? '').trim()
+    ok(n === `${vals.length} ratings` && num === mean.toFixed(1), `${tag}: TV shows ${num} from "${n}"; the ledger says ${mean.toFixed(1)} from ${vals.length}`)
+    const steps = await host.locator('.rc-spread .sp-n').allTextContents()
+    if (steps.length) {
+      const min = round.content.scale?.min ?? 1
+      const want = steps.map((_, k) => vals.filter((v) => v === min + k).length)
+      const got = steps.map((t) => Number(t.trim() || 0))
+      ok(JSON.stringify(got) === JSON.stringify(want), `${tag}: histogram ${JSON.stringify(got)} matches ${JSON.stringify(want)}`)
+    }
+  }
 }
 
 /** Answer whatever the phone is showing; returns what it did. */
@@ -258,8 +301,13 @@ async function answerOnPhone(page, round, pick) {
 
     const bots = []
     for (let i = 0; i < BOTS; i++) bots.push(makeBot(code, `Bot${i + 1}`, relays, rounds))
-    await Promise.all(bots.map((b) => b.p.connect().catch((e) => fails.push(`bot: ${e.message}`))))
+    // In batches: a hundred sockets opened at once from one machine time out a few,
+    // which is the test rig's limit, not the room's.
+    for (let i = 0; i < bots.length; i += 24) {
+      await Promise.all(bots.slice(i, i + 24).map((b) => b.p.connect().catch((e) => fails.push(`bot: ${e.message}`))))
+    }
     await sleep(1500)
+    roomSize = phones.length + bots.length - fails.filter((f) => f.startsWith('bot:')).length
     await shot(host, 'host-01-lobby-full')
     await shot(phones[0].page, 'iphone-00-lobby')
 
@@ -323,12 +371,31 @@ async function answerOnPhone(page, round, pick) {
             else if (round.block === 'rate') pick = (3 + pi * 2 + currentIndex) % 10
             try {
               await answerOnPhone(p.page, round, pick)
+              if (round.block === 'rate') {
+                const ratings = {}
+                for (const c of round.content.categories) ratings[c.id] = (round.content.scale?.min ?? 1) + pick
+                record(currentIndex, p.name, { ratings })
+              } else record(currentIndex, p.name, { choice: pick })
             } catch (e) {
               ok(false, `${tag}: ${p.name} could not answer (${e.message.split('\n')[0]})`)
               await shot(p.page, `${tag}-FAIL-${p.name}`)
             }
           }
           await sleep(1500)
+          // Every answer reached the TV: its live "locked in" count must reach the
+          // number of answers actually sent, and that must be the whole room.
+          {
+            const want = ledger.get(currentIndex)?.size ?? 0
+            let got = ''
+            for (let t = 0; t < 20; t++) {
+              got = ((await host.textContent('.lcount').catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
+              const m = got.match(/(\d+)\s*\/\s*(\d+)/)
+              if (m && Number(m[1]) === want) break
+              await sleep(500)
+            }
+            const m = got.match(/(\d+)\s*\/\s*(\d+)/)
+            ok(!!m && Number(m[1]) === want && want === roomSize, `${tag}: TV counts ${m?.[1]} of ${m?.[2]} locked in; ${want} answers were sent by ${roomSize} players`)
+          }
           if (round.block === 'rate' && round.content.hideUntilReveal !== false) {
             const early = await host.locator('.rc-num, .bars').count()
             ok(early === 0, `${tag}: the room's score stays off the TV until the reveal`)
@@ -355,6 +422,7 @@ async function answerOnPhone(page, round, pick) {
           const score = (await host.textContent('.rc-num').catch(() => '')) ?? ''
           ok(/\d/.test(score), `${tag}: the TV shows the room's score at the reveal ("${score.trim()}")`)
         }
+        await checkTally(host, round, currentIndex, tag)
         // Every phone follows the host to this reveal (a phone on another round or
         // state is the desync the relay's reordering caused).
         for (const p of phones) {
@@ -387,6 +455,15 @@ async function answerOnPhone(page, round, pick) {
       }
     }
     ok(finished, 'reached the final results')
+    // What every player should have scored: one point per right guess.
+    const expected = new Map()
+    for (const [i, answers] of ledger) {
+      const r = rounds[i]
+      if (r?.block !== 'guess') continue
+      for (const [name, input] of answers) {
+        expected.set(name, (expected.get(name) ?? 0) + (input.choice === (r.content.correct ?? 0) ? 1 : 0))
+      }
+    }
 
     await host.waitForSelector('.results', { timeout: 40000 })
     await sleep(2500)
@@ -399,6 +476,15 @@ async function answerOnPhone(page, round, pick) {
       const clip = await hostClip(host)
       clipReport.push({ r: 'results', s: label, clip })
       await shot(host, `results-host-${String(i + 1).padStart(2, '0')}`)
+      if (label === 'Leaderboard') {
+        const rows = await host.$$eval('.lb-row', (els) =>
+          els.map((e) => ({ name: (e.querySelector('.nm')?.firstChild?.textContent ?? '').trim(), score: Number(e.querySelector('.sc')?.textContent) })),
+        )
+        const wrong = rows.filter((r) => expected.get(r.name) !== r.score)
+        ok(rows.length > 0 && wrong.length === 0, `results leaderboard: ${rows.length} shown scores match the answers sent${wrong.length ? ` (wrong: ${wrong.map((w) => `${w.name} ${w.score} vs ${expected.get(w.name)}`).join(', ')})` : ''}`)
+        const top = Math.max(...expected.values())
+        ok(rows[0]?.score === top, `results leaderboard: the top score is ${top} (shown ${rows[0]?.score})`)
+      }
       ok((clip['.slide'] ?? 0) <= 2, `results host "${label}": fits without scrolling (${clip['.slide'] ?? 0}px over)`)
     }
     for (const p of phones) {

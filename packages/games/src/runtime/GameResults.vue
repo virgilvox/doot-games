@@ -32,6 +32,10 @@ const hasLeaderboard = computed(() => !!props.results.leaderboard && props.resul
 const hasTeams = computed(() => !!props.results.teamLeaderboard && props.results.teamLeaderboard.length > 0)
 const hasAwards = computed(() => !!props.results.awards && props.results.awards.length > 0)
 const hasStats = computed(() => !!props.results.stats && props.results.stats.length > 0)
+// The big screen keeps its tally to one row. A game mixing every block kind had eight
+// stats, which wrapped to a second row and took the height the board needed; the
+// phone's stacked page still lists them all.
+const hostStats = computed(() => (props.results.stats ?? []).slice(0, 4))
 const AWARDS_LABEL = 'Highlights'
 // Plenty of games keep no score (a drawing gallery, a poll night, a round of quips).
 // Their results page has no board and no breakdowns, and used to end on a headline
@@ -117,7 +121,16 @@ const rawSlides = computed<Slide[]>(() => {
   const out: Slide[] = []
   if (hasTeams.value) out.push({ kind: 'teams', label: 'Team scores' })
   if (hasLeaderboard.value) out.push({ kind: 'leaderboard', label: 'Leaderboard' })
-  if (hasAwards.value) out.push({ kind: 'awards', label: AWARDS_LABEL })
+  // Four highlights to a page on the big screen (two on a short 720p stage): more
+  // wrapped into a grid of small cards that ran off the stage. The phone lists them all.
+  const awardCount = props.results.awards?.length ?? 0
+  const awardsPer = !stageH.value || stageH.value >= 420 ? 4 : 2
+  if (hasAwards.value && (props.compact || awardCount <= awardsPer)) out.push({ kind: 'awards', label: AWARDS_LABEL })
+  else if (hasAwards.value) {
+    const pages = Math.ceil(awardCount / awardsPer)
+    const per = Math.ceil(awardCount / pages)
+    for (let i = 0; i < awardCount; i += per) out.push({ kind: 'awards', label: AWARDS_LABEL, start: i, end: i + per })
+  }
   for (const d of props.results.distributions ?? []) out.push(...distSlides(d, pageLimits.value))
   return out
 })
@@ -188,8 +201,14 @@ const lbLayout = computed(() => {
  * cards now fill the stage (the picture as tall as the stage allows, the type
  * growing with it); more wrap into a grid at the old size.
  */
+/** The highlights on the current big-screen page (all of them on a phone). */
+const shownAwards = computed(() => {
+  const all = props.results.awards ?? []
+  const s = currentSlide.value
+  return s?.kind === 'awards' && s.start != null ? all.slice(s.start, s.end) : all
+})
 const awardLayout = computed(() => {
-  const n = props.results.awards?.length ?? 0
+  const n = shownAwards.value.length
   if (props.compact || !stageH.value || n === 0 || n > 4) return null
   const cols = n === 1 ? 1 : 2
   const rows = Math.ceil(n / cols)
@@ -211,11 +230,28 @@ const podiumRowH = computed(() => {
   const h = Math.floor(((avail - (rows - 1) * 6) / rows) * shrinkNow.value)
   return Math.max(28, Math.min(72, h))
 })
-// The hero card wraps its picture in padding and a border (about 60px), so the
-// picture gets the stage less that, or the card ran off a short stage.
-const podiumHeroH = computed(() =>
-  stageH.value ? `${Math.round(Math.max(96, Math.min(440, stageH.value - SLIDE_PAD - 60)) * shrinkNow.value)}px` : null,
-)
+/**
+ * Team scores on the big screen: every team as tall as the stage allows, so four
+ * teams fill a TV and still fit a 720p laptop (they ran 38px off it).
+ */
+const teamRowH = computed(() => {
+  const n = props.results.teamLeaderboard?.length ?? 0
+  if (props.compact || !stageH.value || n === 0 || currentKind.value !== 'teams') return null
+  const avail = stageH.value - SLIDE_PAD - 8
+  return Math.max(34, Math.min(110, Math.floor(((avail - (n - 1) * 10) / n) * shrinkNow.value)))
+})
+// The hero card is a poster: its picture sits over the place, the name and the
+// score (about 160px of type) inside padding and a border (about 60px), so the
+// picture gets the stage less both, or the card ran off a short stage.
+// A stage that leaves the poster's picture under 200px (720p) keeps the picture
+// beside the name instead, which is the shape that fits there.
+const HERO_CHROME = 60 + 160
+const podiumPoster = computed(() => !!stageH.value && stageH.value - SLIDE_PAD - HERO_CHROME >= 200)
+const podiumHeroH = computed(() => {
+  if (!stageH.value) return null
+  const h = podiumPoster.value ? Math.min(480, stageH.value - SLIDE_PAD - HERO_CHROME) : Math.max(96, Math.min(440, stageH.value - SLIDE_PAD - 60))
+  return `${Math.round(h * shrinkNow.value)}px`
+})
 // Apply the author's chosen section order (which to lead with). Listed kinds come
 // first in that order; anything not listed keeps the default order after them. A
 // stable sort keeps multiple breakdowns in their authored order.
@@ -276,7 +312,7 @@ async function measureSlide() {
   // A sized page whose model still left it past the stage shrinks by what it
   // overflowed, at most twice (text that rewraps does not shrink in proportion).
   const k = currentSlide.value?.kind
-  const sized = k === 'leaderboard' || k === 'awards' || (k === 'dist' && !!currentDist.value && isPodium(currentDist.value))
+  const sized = k === 'leaderboard' || k === 'awards' || k === 'teams' || (k === 'dist' && !!currentDist.value && isPodium(currentDist.value))
   for (let pass = 0; sized && pass < 2; pass++) {
     const el = slideEl()
     if (!el || el.scrollHeight - el.clientHeight <= 2) break
@@ -338,7 +374,7 @@ onBeforeUnmount(() => {
     <ConfettiBurst v-if="showConfetti" />
     <header class="rhead">
       <div class="kicker">That is a wrap</div>
-      <h1>{{ results.headline }}</h1>
+      <h1 :class="{ long: (results.headline ?? '').length > 44 }">{{ results.headline }}</h1>
     </header>
 
     <!-- Phone: the same sections in the same order as the big screen, stacked, with
@@ -484,7 +520,12 @@ onBeforeUnmount(() => {
                 role="group"
                 aria-labelledby="results-section-title"
               >
-                <ol v-if="currentKind === 'teams'" class="teamboard host">
+                <ol
+                  v-if="currentKind === 'teams'"
+                  class="teamboard host"
+                  :class="{ sized: !!teamRowH }"
+                  :style="teamRowH ? { '--team-row-h': `${teamRowH}px` } : undefined"
+                >
                   <li
                     v-for="(t, i) in results.teamLeaderboard"
                     :key="t.team"
@@ -514,7 +555,7 @@ onBeforeUnmount(() => {
                   :class="{ fit: !!awardLayout, solo: awardLayout?.cols === 1 }"
                   :style="awardLayout ? { '--aw-cols': awardLayout.cols, '--aw-img': `${awardLayout.img}px`, '--aw-font': awardLayout.font } : undefined"
                 >
-                  <div v-for="(a, i) in results.awards" :key="i" class="award host">
+                  <div v-for="(a, i) in shownAwards" :key="i" class="award host">
                     <img v-if="awardImage(a.image)" class="award-img" :src="awardImage(a.image)" alt="" @error="markAwardBroken(a.image)" />
                     <div class="award-text">
                       <div class="al">{{ a.label }}</div>
@@ -532,6 +573,7 @@ onBeforeUnmount(() => {
                   :crown="currentSlide?.kind === 'dist' && currentSlide.crown"
                   :row-height="podiumRowH"
                   :hero-max-h="podiumHeroH"
+                  :poster="podiumPoster"
                 />
                 <VoteBars v-else-if="currentDist" :bars="distributionToBars(currentDist)" dense />
               </section>
@@ -556,7 +598,7 @@ onBeforeUnmount(() => {
         <p class="nothing">No scores in this one, just the run itself.</p>
         <StatStrip v-if="hasStats" :stats="results.stats ?? []" />
       </div>
-      <StatStrip v-else-if="hasStats" :stats="results.stats ?? []" class="cstats" compact />
+      <StatStrip v-else-if="hasStats" :stats="hostStats" class="cstats" compact />
     </template>
   </div>
 </template>
@@ -594,6 +636,13 @@ onBeforeUnmount(() => {
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+/* A long headline (a tie listing names) on the big screen: smaller and two lines.
+   At full size it ran to three lines and took the height the board needed, on the
+   very night a big room is most likely to tie. The board below names everyone. */
+.results.carousel .rhead h1.long {
+  font-size: clamp(22px, 3.2vw, 34px);
+  -webkit-line-clamp: 2;
 }
 /* Phone rules key off the `compact` PROP, not a viewport width: `compact` is what
    decides this is a phone surface, and a media query would style a landscape phone or
@@ -930,6 +979,7 @@ onBeforeUnmount(() => {
 }
 .teamboard.host {
   width: min(720px, 100%);
+  margin-inline: auto;
 }
 .team-row {
   display: grid;
@@ -941,6 +991,22 @@ onBeforeUnmount(() => {
   border-left: 4px solid var(--team);
   border-radius: 13px;
   padding: 12px 16px;
+}
+/* Sized (the big screen): the page worked out each row's height so every team fits
+   the stage, and the type grows with it. */
+.teamboard.sized .team-row {
+  min-height: var(--team-row-h);
+  padding: 0 calc(var(--team-row-h) * 0.25);
+}
+.teamboard.sized .team-name {
+  font-size: clamp(16px, calc(var(--team-row-h) * 0.36), 38px);
+}
+.teamboard.sized .team-score {
+  font-size: clamp(18px, calc(var(--team-row-h) * 0.42), 44px);
+}
+.teamboard.sized .team-dot {
+  width: clamp(10px, calc(var(--team-row-h) * 0.2), 20px);
+  height: clamp(10px, calc(var(--team-row-h) * 0.2), 20px);
 }
 .team-row.win {
   background: color-mix(in srgb, var(--team) 14%, var(--surface-2));

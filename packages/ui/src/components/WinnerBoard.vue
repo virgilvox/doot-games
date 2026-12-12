@@ -54,8 +54,12 @@ const props = withDefaults(
     rowHeight?: number | null
     /** Cap on the winner's picture height. The results page gives it more room. */
     heroMaxH?: string | null
+    /** Sized + split: stack the winner's picture over its name and stretch the card to
+     *  the ranking's height. Only for a stage tall enough to hold the picture AND the
+     *  type stacked; a short one keeps them side by side. */
+    poster?: boolean
   }>(),
-  { compact: false, kicker: "The room's #1", highlightId: null, crown: true, rowHeight: null, heroMaxH: null },
+  { compact: false, kicker: "The room's #1", highlightId: null, crown: true, rowHeight: null, heroMaxH: null, poster: false },
 )
 
 const winner = computed<WinnerEntry | null>(() => props.entries[0] ?? null)
@@ -90,7 +94,7 @@ const split = computed(() => !props.compact && props.crown && !!winner.value && 
   <div
     v-if="winner"
     class="wb"
-    :class="{ compact, split, sized: !!rowHeight }"
+    :class="{ compact, split, sized: !!rowHeight, poster: poster && !!rowHeight }"
     :style="rowHeight ? { '--wb-row-h': `${rowHeight}px` } : undefined"
   >
     <!-- One inner box, because a container cannot query ITSELF: `.wb` is the size
@@ -257,6 +261,27 @@ const split = computed(() => !props.compact && props.crown && !!winner.value && 
     flex: 1 1 0;
     min-width: 0;
     align-self: stretch;
+  }
+  /* The results page on the big screen: the winner is a poster, the picture over
+     its name, as tall as the ranking beside it. Side by side, the picture took the
+     card's width and squeezed the name into a two-line column, and the card stopped
+     halfway down the stage with the rest of its half empty. */
+  .wb.split.poster .wb-in {
+    align-items: stretch;
+  }
+  .wb.split.poster .wb-hero {
+    flex: 0 0 44%;
+    max-width: 44%;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    gap: 14px;
+  }
+  .wb.split.poster .wb-hero-text {
+    align-items: center;
+  }
+  .wb.split.poster .wb-hero-img {
+    max-width: 100%;
   }
 }
 

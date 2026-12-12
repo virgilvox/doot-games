@@ -183,7 +183,7 @@ export const rateBlock = defineBlock<RateContent, RateInput>({
     // image) instead of silently dropping all but the first.
     const awards = [...byCategory.values()].flatMap((e) =>
       e.winners.map((w) => ({
-        label: `Top rated ${e.label}`,
+        label: `Top rated · ${e.label}`,
         subject: w.subject,
         value: formatScore(e.best, e.scale),
         ...(w.image ? { image: w.image } : {}),
