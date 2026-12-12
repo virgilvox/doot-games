@@ -463,8 +463,12 @@ function onResize() {
 }
 onMounted(() => window.addEventListener('resize', onResize))
 onUnmounted(() => window.removeEventListener('resize', onResize))
+// A full room on a TV showed twelve names and half a screen of nothing; a tall
+// screen holds a few more rows of them before the "+N more" chip, and a 720p
+// laptop fewer, so its Start button stays on the screen.
+const rosterMax = computed(() => (viewH.value >= 1000 ? 20 : viewH.value >= 820 ? 12 : 6))
 const peekFit = computed(() =>
-  viewH.value >= 1000 ? { max: 5, scale: 0.85 } : viewH.value >= 820 ? { max: 4, scale: 0.75 } : { max: 3, scale: 0.7 },
+  viewH.value >= 1000 ? { max: 5, scale: 0.85 } : viewH.value >= 820 ? { max: 4, scale: 0.75 } : { max: 2, scale: 0.7 },
 )
 // Show the running standings on the big screen during the reveal beat of a scored
 // round (not on a display/slide round, and only once there's something to show).
@@ -672,7 +676,7 @@ watch(
   <!-- LOBBY -->
   <div v-if="room.phase.value === 'lobby'" class="lobby" @pointerdown="armSfx">
     <section class="panel ticket-card">
-      <RoomTicket :code="room.code.value" :url="joinUrl" />
+      <RoomTicket :code="room.code.value" :url="joinUrl" :qr-size="viewH >= 1000 ? 232 : 168" />
     </section>
     <section class="panel roster-card">
       <div class="lobby-head">
@@ -701,7 +705,7 @@ watch(
           {{ room.players.value.length }} joined<template v-if="room.audienceCount.value > 0"> · {{ room.audienceCount.value }} watching</template>
         </span>
       </div>
-      <RosterChips :players="room.players.value" :teams="teams" kickable @kick="kick" />
+      <RosterChips :players="room.players.value" :teams="teams" :max="rosterMax" kickable @kick="kick" />
       <div v-if="roundConfig" class="round-pick">
         <span class="kicker">{{ roundConfig.label }}</span>
         <div class="round-opts" role="group" :aria-label="roundConfig.label">
@@ -996,7 +1000,11 @@ watch(
   display: grid;
   grid-template-columns: 1.1fr 0.9fr;
   gap: 18px;
-  align-items: start;
+  /* The two cards share one height, the taller card's (not the whole screen's): the
+     join card centres its code beside a full room's roster instead of stopping
+     halfway down it. */
+  align-content: start;
+  align-items: stretch;
 }
 .lobby-head {
   margin-bottom: 14px;
@@ -1059,6 +1067,15 @@ watch(
 }
 .ticket-card {
   padding: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* A TV: the code is what the back of the room reads, so it gets the size. */
+@media (min-height: 1000px) and (min-width: 1500px) {
+  .ticket-card {
+    --ticket-code: clamp(56px, 8.4vw, 168px);
+  }
 }
 .roster-card {
   padding: 22px;

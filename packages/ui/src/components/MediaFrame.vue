@@ -16,7 +16,7 @@
  * Keeping the sizing/cropping rules here means views stop re-deriving (and
  * re-bandaging) them. Purely presentational + SSR-safe (template + CSS only).
  */
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -62,6 +62,61 @@ const objectPosition = computed(() => {
   const y = Math.min(100, Math.max(0, f.y * 100))
   return `${x}% ${y}%`
 })
+// FILL + a picture wider than its column: `height:100%` alone keeps the full box
+// height while `max-width` narrows the box, so the picture sat letterboxed inside
+// its own border. Cap the height at (box width / the picture's ratio) instead, so
+// the box always equals the picture. Measured, because a container query would
+// collapse the frames that size to their picture (a slide's side layout).
+const root = shallowRef<HTMLElement | null>(null)
+const img = shallowRef<HTMLImageElement | null>(null)
+const widthCap = ref<number | null>(null)
+let ro: ResizeObserver | null = null
+let raf = 0
+// Measured on the next frame, not inside the observer: setting the cap resizes the
+// box the observer watches, and doing that synchronously makes the browser report a
+// "ResizeObserver loop" error (which the client error log then records).
+function schedule() {
+  if (raf) return
+  raf = requestAnimationFrame(() => {
+    raf = 0
+    measure()
+  })
+}
+function measure() {
+  const el = root.value
+  const im = img.value
+  if (!el || !im || props.fit === 'cover' || !props.fill) return
+  if (!im.naturalWidth || !im.naturalHeight) return
+  const ratio = im.naturalWidth / im.naturalHeight
+  const cs = getComputedStyle(im)
+  const bx = Number.parseFloat(cs.borderLeftWidth) + Number.parseFloat(cs.borderRightWidth) || 0
+  const by = Number.parseFloat(cs.borderTopWidth) + Number.parseFloat(cs.borderBottomWidth) || 0
+  const w = el.clientWidth
+  if (w <= bx) return
+  const cap = Math.floor((w - bx) / ratio + by)
+  if (cap !== widthCap.value) widthCap.value = cap
+}
+onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined' && root.value) {
+    ro = new ResizeObserver(() => schedule())
+    ro.observe(root.value)
+  }
+  measure()
+})
+onBeforeUnmount(() => {
+  ro?.disconnect()
+  if (raf) cancelAnimationFrame(raf)
+})
+watch(
+  () => props.src,
+  () => {
+    widthCap.value = null
+  },
+)
+function onLoad() {
+  measure()
+}
+
 const ratioCss = computed(() =>
   props.ratio == null ? undefined : typeof props.ratio === 'number' ? String(props.ratio) : props.ratio,
 )
@@ -69,15 +124,16 @@ const ratioCss = computed(() =>
 
 <template>
   <div
+    ref="root"
     class="media-frame"
     :class="[fit === 'cover' ? 'is-cover' : 'is-contain', { framed, fill: fit !== 'cover' && fill }]"
     :style="
       fit === 'cover'
         ? { aspectRatio: ratioCss, '--mf-pos': objectPosition }
-        : { '--mf-maxh': maxH }
+        : { '--mf-maxh': maxH, '--mf-wcap': widthCap != null ? `${widthCap}px` : undefined }
     "
   >
-    <img :src="src" :alt="alt" @error="emit('error')" />
+    <img ref="img" :src="src" :alt="alt" @load="onLoad" @error="emit('error')" />
   </div>
 </template>
 
@@ -113,7 +169,7 @@ const ratioCss = computed(() =>
 }
 .media-frame.is-contain.fill img {
   height: 100%;
-  max-height: var(--mf-maxh, 70vh);
+  max-height: min(var(--mf-maxh, 70vh), var(--mf-wcap, 100000px));
   width: auto;
   max-width: 100%;
 }

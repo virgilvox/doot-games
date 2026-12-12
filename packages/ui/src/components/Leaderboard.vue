@@ -79,6 +79,26 @@ const pinnedRow = computed(() => {
 const hiddenCount = computed(() =>
   Math.max(0, props.entries.length - shown.value - (pinnedRow.value ? 1 : 0)),
 )
+// A cut through a tie hides players with the same score as the last row shown, which
+// made five of thirty-three co-leaders look like the whole top. Say how many more
+// share that score, so the cut never reads as a ranking the scores do not make.
+const tiedHidden = computed(() => {
+  const last = ranked.value[ranked.value.length - 1]
+  if (!last || last.score <= 0) return null
+  let n = 0
+  for (const e of props.entries.slice(ranked.value.length)) {
+    if (e.score !== last.score) break
+    if (pinnedRow.value && isMe(e)) continue
+    n++
+  }
+  return n ? { n, score: last.score, first: last.leader } : null
+})
+const tieText = computed(() => {
+  const t = tiedHidden.value
+  if (!t) return ''
+  if (t.first) return `${t.n} more tied for first`
+  return `${t.n} more tied on ${t.score}`
+})
 // Match on id first: names are not unique (two Sams collide) and a player whose name
 // was masked by the profanity filter would never match their own row.
 const isMe = (e: Entry) => !!props.highlight && (e.id === props.highlight || e.name === props.highlight)
@@ -108,8 +128,9 @@ const isMe = (e: Entry) => !!props.highlight && (e.id === props.highlight || e.n
       </li>
     </ol>
     <p v-if="showRest && hiddenCount" class="lb-rest mono">
-      + {{ hiddenCount }} more player{{ hiddenCount === 1 ? '' : 's' }}
+      + {{ hiddenCount }} more player{{ hiddenCount === 1 ? '' : 's' }}<template v-if="tieText">, {{ tieText }}</template>
     </p>
+    <p v-else-if="tieText" class="lb-rest mono">+ {{ tieText }}</p>
     <ol v-if="pinnedRow" class="lb pinned">
       <li class="lb-row me">
         <span class="rank">{{ pinnedRow.rank }}</span>

@@ -14,7 +14,7 @@ export type Distribution = NonNullable<StandardResults['distributions']>[number]
 export type Slide =
   | { kind: 'teams'; label: string }
   | { kind: 'leaderboard'; label: string }
-  | { kind: 'awards'; label: string }
+  | { kind: 'awards'; label: string; start?: number; end?: number }
   | { kind: 'dist'; label: string; dist: Distribution; crown: boolean }
 
 /**

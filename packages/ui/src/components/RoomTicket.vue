@@ -9,8 +9,9 @@
 import { computed, ref } from 'vue'
 import QrCode from './QrCode.vue'
 
-const props = withDefaults(defineProps<{ code: string; url: string; showQr?: boolean }>(), {
+const props = withDefaults(defineProps<{ code: string; url: string; showQr?: boolean; qrSize?: number }>(), {
   showQr: true,
+  qrSize: 168,
 })
 
 // Show the friendly domain ("doot.games") as the where-to-go, and a clean
@@ -57,7 +58,7 @@ async function copyLink() {
       </div>
     </div>
     <div v-if="showQr" class="ticket-qr">
-      <QrCode :value="url" :size="168" />
+      <QrCode :value="url" :size="qrSize" />
       <div class="qr-label">Scan to join</div>
     </div>
   </div>
@@ -90,7 +91,7 @@ async function copyLink() {
 }
 .big-code {
   font-weight: 700;
-  font-size: clamp(56px, 11vw, 120px);
+  font-size: var(--ticket-code, clamp(56px, 11vw, 120px));
   letter-spacing: 0.16em;
   color: var(--primary);
   line-height: 1.05;

@@ -103,7 +103,7 @@ describe('rate block aggregate (flexible scale)', () => {
         { id: 'b', name: 'B', joinedAtIndex: 0 },
       ],
     })
-    expect(frag?.awards?.[0]).toEqual({ label: 'Top rated Overall', subject: 'Entry', value: 'A' })
+    expect(frag?.awards?.[0]).toEqual({ label: 'Top rated · Overall', subject: 'Entry', value: 'A' })
   })
 })
 

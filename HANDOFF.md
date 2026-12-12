@@ -5,6 +5,28 @@ Snapshot of where Doot stands, for the next session or contributor. Pair with [`
 _Last updated: 2026-12-12. The default branch is `main` (every push to `main` deploys to
 prod via CI, no staging)._
 
+> **100-PLAYER PASS (2026-12-12).** The picture-night replay at 100 players (`BOTS=96`, bots
+> now connect in batches of 24) on a 1080p and a 720p host. It now keeps a ledger of every
+> answer sent and checks the TV against it at every round: the live "locked in" count, a
+> guess's "X of N got it", each poll option's count, a rating's average, count and
+> histogram, and the final leaderboard's scores. 44 rounds x 100 players: every number matched.
+> Layout fixes it drove:
+> - `MediaFrame` fill mode caps the picture's height at (box width / its ratio), measured
+>   with a ResizeObserver on the next frame; a wide picture used to sit letterboxed inside
+>   its own border (poll rounds).
+> - `Leaderboard` says when its cut splits a tie ("+ 20 more tied for first").
+> - Lobby: both cards share the taller card's height, a TV shows 20 names, a bigger code and
+>   QR; a 720p host shows 6 names so Start stays on screen.
+> - Results: a ranking's #1 is a full-height poster on a tall stage (`WinnerBoard poster`);
+>   team rows size to the stage; the TV shows at most 4 stats; highlights page 4 at a time
+>   (2 on a short stage); a long headline shrinks to two lines. `/dev/results` now fits in
+>   every scenario at 720p.
+> - Between rounds a 720p host shows 2 standings rows; the rating histogram is 76px there.
+> - The rate award label is "Top rated · <category>".
+> Open: in one of six 100-player runs the host stayed "connected" but heard nothing (0 players,
+> phones stuck in the lobby); not reproduced. A host-side watchdog (listen for its own ping,
+> reconnect when it stops) is the proposed fix, not built.
+
 > **PICTURE-NIGHT PASS: A HOST'S FEEDBACK FROM A LIVE NIGHT, AND WHAT A FULL REPLAY OF THAT
 > GAME TURNED UP (2026-12-12).** Driven by `scripts/picture-night-smoke.mjs`: a saved 44-round
 > guess -> poll -> rate night played end to end on a 1920x1080 host, four real browsers

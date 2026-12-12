@@ -249,7 +249,7 @@ const spread = computed(() => {
 /* A short screen (a 720p laptop driving the TV) also has the standings under this
    card at the reveal: a flatter spread keeps the whole card on the stage. */
 @media (max-height: 820px) {
-  .rc-spread { height: 48px; }
+  .rc-spread { height: 76px; }
   .sp-n { min-height: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
