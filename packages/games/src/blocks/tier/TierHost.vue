@@ -373,7 +373,7 @@ onUnmounted(() => {
   padding: 3px 12px;
 }
 .tl-tag.live {
-  color: var(--c1);
+  color: var(--c1-text);
   border-color: color-mix(in srgb, var(--c1) 45%, var(--line-soft));
 }
 .tl-grid {
@@ -611,7 +611,7 @@ onUnmounted(() => {
 }
 .tl-lb-score {
   font-weight: 800;
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .tl-lb-empty {
   color: var(--mute);

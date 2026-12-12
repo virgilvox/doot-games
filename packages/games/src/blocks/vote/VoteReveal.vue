@@ -69,7 +69,7 @@ const myVoteText = computed(() => {
   overflow-wrap: anywhere;
 }
 .wauthor {
-  color: var(--c2);
+  color: var(--c2-text);
   font-weight: 700;
   margin-top: 4px;
 }

@@ -41,9 +41,16 @@ function onText(e: Event) {
       @input="onText"
     />
     <template v-else>
+      <!-- Tapping the box opens the photo LIBRARY (the usual case: a picture you
+           already have). It used to carry `capture`, which on a phone goes straight to
+           the camera with no way to reach saved photos; the camera is its own button. -->
       <label class="collect-pick" :class="{ done: !!modelValue.media }">
         <img v-if="modelValue.media" :src="modelValue.media" alt="Your photo" class="collect-preview" />
-        <span v-else class="collect-cta">{{ busy ? 'Preparing…' : '+ Tap to add a photo' }}</span>
+        <span v-else class="collect-cta">{{ busy ? 'Preparing…' : '+ Tap to choose a photo' }}</span>
+        <input type="file" accept="image/*" class="visually-hidden" :disabled="disabled || busy" @change="onPick" />
+      </label>
+      <label class="collect-camera btn btn-ghost btn-block" :class="{ off: disabled || busy }">
+        Take a photo
         <input type="file" accept="image/*" capture="environment" class="visually-hidden" :disabled="disabled || busy" @change="onPick" />
       </label>
       <p v-if="modelValue.media" class="collect-hint">Tap the photo to swap it.</p>
@@ -91,6 +98,13 @@ function onText(e: Event) {
 .collect-cta {
   font-weight: 800;
   color: var(--primary);
+}
+.collect-camera {
+  position: relative;
+}
+.collect-camera.off {
+  opacity: 0.55;
+  pointer-events: none;
 }
 .collect-hint {
   font-size: 13px;

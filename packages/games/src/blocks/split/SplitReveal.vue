@@ -49,10 +49,10 @@ const top = computed(() => props.reveal?.results?.[0] ?? null)
 }
 .wsplit {
   font-weight: 700;
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .wauthor {
-  color: var(--c2);
+  color: var(--c2-text);
   font-weight: 700;
 }
 .muted {

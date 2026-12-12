@@ -131,6 +131,9 @@ export function redactGameConfig(plugin: GamePlugin, config: GameComposition): G
       return {
         block: inst.block,
         content: block?.redactContent ? block.redactContent(inst.content) : inst.content,
+        // Phones follow the author's "no standings after this round" too. Everything
+        // else about a round (its name, section, results flags) stays on the host.
+        ...(inst.showStandings === false ? { showStandings: false } : {}),
       }
     }),
   }

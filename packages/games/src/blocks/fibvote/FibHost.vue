@@ -204,7 +204,7 @@ const dense = computed(() => rows.value.length > 4 || rows.value.some((r) => r.t
 }
 .author {
   font-weight: 800;
-  color: var(--c2);
+  color: var(--c2-text);
   font-size: 14px;
 }
 .votes {

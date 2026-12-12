@@ -98,7 +98,7 @@ onMounted(() => {
 }
 .badge.ok {
   background: color-mix(in srgb, var(--c5) 22%, var(--surface));
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .badge.no {
   background: var(--surface-2);

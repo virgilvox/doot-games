@@ -449,13 +449,13 @@ useDootSeo({
   top: 2%;
   left: 8%;
   transform: rotate(-6deg);
-  color: var(--c2);
+  color: var(--c2-text);
 }
 .fb-2 {
   bottom: 6%;
   left: 2%;
   transform: rotate(5deg);
-  color: var(--c3);
+  color: var(--c3-text);
 }
 .more {
   color: var(--primary);

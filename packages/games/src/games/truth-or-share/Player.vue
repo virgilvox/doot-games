@@ -254,10 +254,21 @@ watch(
         <div v-if="photo" class="photo-preview">
           <img :src="photo" alt="Your photo" />
         </div>
-        <label class="btn btn-ghost btn-block photo-btn">
-          {{ compressing ? 'Processing…' : photo ? 'Pick a different photo' : 'Choose or snap a photo' }}
-          <input type="file" accept="image/*" capture="environment" class="visually-hidden" @change="onPhotoPick" />
-        </label>
+        <!-- Two pickers, because one cannot do both: `capture` sends a phone straight to
+             the camera with no way to reach the photo library, and without it some
+             phones never offer the camera. Library first, since sharing a photo you
+             already have is the usual case. -->
+        <p v-if="compressing" class="hint" role="status">Processing…</p>
+        <div class="photo-pick-row">
+          <label class="btn btn-ghost photo-btn">
+            {{ photo ? 'Choose another' : 'Choose a photo' }}
+            <input type="file" accept="image/*" class="visually-hidden" :disabled="compressing" @change="onPhotoPick" />
+          </label>
+          <label class="btn btn-ghost photo-btn">
+            Take a photo
+            <input type="file" accept="image/*" capture="environment" class="visually-hidden" :disabled="compressing" @change="onPhotoPick" />
+          </label>
+        </div>
         <p class="hint">Only what you choose is shared, and it shows on the big screen, not saved anywhere.</p>
         <button class="btn btn-primary btn-block btn-lg" :disabled="!photo || compressing" @click="sendPhoto">Show the room</button>
       </template>
@@ -348,6 +359,7 @@ watch(
 .photo-preview { border-radius: var(--radius); overflow: hidden; border: var(--bd) solid var(--line); }
 .photo-preview img { display: block; width: 100%; max-height: 280px; object-fit: contain; background: var(--surface-2); }
 .photo-btn { position: relative; }
+.photo-pick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .answer {
   margin: 0; background: var(--surface-2); border: var(--bd) solid var(--line); border-left: 5px solid var(--primary);

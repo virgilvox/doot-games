@@ -493,7 +493,7 @@ function popoutStream() {
   letter-spacing: 0.08em;
 }
 .live.on {
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .cog {
   flex: none;
@@ -617,7 +617,7 @@ function popoutStream() {
   text-decoration: underline;
 }
 .link-btn.snd {
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .gp-hint {
   position: absolute;

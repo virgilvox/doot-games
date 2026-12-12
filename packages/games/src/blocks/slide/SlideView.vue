@@ -144,8 +144,11 @@ useFitScale(slideRoot, () => `${heading.value}|${body.value}|${image.value}|${la
   text-align: center;
   align-items: center;
 }
+/* A text-only slide is the room's instructions: big enough to read from the back,
+   and a measure wide enough that it is not a thin column down the middle of a TV. */
 .slide.text-only .slide-body {
-  max-width: 26ch;
+  max-width: 40ch;
+  font-size: calc(clamp(17px, 2.3vw, 40px) * var(--fit, 1));
 }
 .slide.banner .slide-body {
   max-width: 46ch;

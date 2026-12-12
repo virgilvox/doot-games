@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addr } from './addresses'
 import { playerId } from './identity'
 import type { RelayCallback, RelayClient, RelayValue, Unsubscribe } from './relay'
-import { PRESENCE_WINDOW_MS, RoomRuntime } from './room'
+import { PRESENCE_WINDOW_MS, ROUND_SETTLE_DELAYS_MS, RoomRuntime } from './room'
 
 /**
  * An in-memory relay shared by several clients: persists values, delivers a
@@ -1840,5 +1840,94 @@ describe('RoomRuntime at party scale', () => {
     expect([...host.inputsFor(1).keys()]).toEqual([pid])
     expect(host.inputsFor(0).size).toBe(0)
     expect(host.inputsFor(11).size).toBe(0) // "1" must not prefix-match "11"
+  })
+})
+
+/**
+ * A host connection on a relay that does NOT keep its sender's order: while `hold` is
+ * on, its sets are parked and then delivered in REVERSE. The public relay was caught
+ * doing exactly this to a host stepping past a slide (lock, reveal, next, open in one
+ * tap): a phone received the new round's `open` before its `ready`, and sat on "Get
+ * ready" for a round the TV had open.
+ */
+class ReorderingRelayClient extends FakeRelayClient {
+  hold = false
+  parked: Array<[string, RelayValue]> = []
+  constructor(private target: FakeHub) {
+    super(target)
+  }
+  override set(address: string, value: RelayValue) {
+    if (this.hold) this.parked.push([address, value])
+    else this.target.set(address, value)
+  }
+  release() {
+    this.hold = false
+    for (const [a, v] of this.parked.splice(0).reverse()) this.target.set(a, v)
+  }
+}
+
+describe('a relay that reorders the host burst', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('every phone converges on the host round once the burst settles', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    const hub = new FakeHub()
+    const now = () => 5_000
+    const relay = new ReorderingRelayClient(hub)
+    const host = new RoomRuntime({ relay, room: 'ABCD', role: 'host', now })
+    cleanups.push(() => host.dispose())
+    await host.connect()
+    host.loadGame(GAME)
+    host.start()
+    const player = makePlayer(hub, 'Robin', now)
+    await player.connect()
+    await vi.advanceTimersByTimeAsync(ROUND_SETTLE_DELAYS_MS[1] + 10)
+
+    host.openVoting()
+    host.lock()
+    host.reveal()
+    // "Next round" into an untimed round, which opens itself: the burst that was
+    // caught arriving backwards.
+    relay.hold = true
+    host.next()
+    host.openVoting()
+    relay.release()
+    const truth = host.getSnapshot().round
+    expect(truth).toMatchObject({ index: 1, state: 'open' })
+    // The phone holds whatever arrived LAST, which is the stale front of the burst:
+    // the new round, stuck on "Get ready".
+    expect(player.getSnapshot().round).toMatchObject({ index: 1, state: 'ready' })
+
+    // Once the host restates where it is, the phone and the relay's retained copy
+    // (what a joining phone reads) both agree with it.
+    await vi.advanceTimersByTimeAsync(ROUND_SETTLE_DELAYS_MS[0] + 10)
+    expect(player.getSnapshot().round).toMatchObject({ index: 1, state: 'open' })
+    expect(hub.store.get(addr.roundState('ABCD'))).toBe('open')
+    expect(hub.store.get(addr.roundIndex('ABCD'))).toBe(1)
+  })
+
+  it('a burst of moves settles ONCE, after the last of them', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    const hub = new FakeHub()
+    const host = makeHost(hub, () => 5_000)
+    await host.connect()
+    host.loadGame(GAME)
+    host.start()
+    await vi.advanceTimersByTimeAsync(ROUND_SETTLE_DELAYS_MS[1] + 10)
+    const writes: string[] = []
+    const orig = hub.set.bind(hub)
+    hub.set = (a: string, v: RelayValue) => {
+      if (a === addr.roundState('ABCD')) writes.push(String(v))
+      orig(a, v)
+    }
+    host.openVoting()
+    host.lock()
+    host.reveal()
+    await vi.advanceTimersByTimeAsync(ROUND_SETTLE_DELAYS_MS[1] + 10)
+    // The three moves, then exactly one restatement per settle delay, all of the
+    // final state: nothing from the middle of the burst is re-sent.
+    expect(writes).toEqual(['open', 'locked', 'reveal', ...ROUND_SETTLE_DELAYS_MS.map(() => 'reveal')])
   })
 })

@@ -48,6 +48,10 @@ export const rateContentSchema = z.object({
     .min(1)
     .describe('One or more things to score, e.g. Taste, Looks, Value.'),
   scale: rateScaleSchema,
+  hideUntilReveal: z
+    .boolean()
+    .default(true)
+    .describe('Keep the room\'s score secret until you reveal, so nobody rates to match the crowd. Turn off to show the average live as ratings come in.'),
 })
 export type RateContent = z.infer<typeof rateContentSchema>
 export interface RateInput {
@@ -106,6 +110,7 @@ export const rateBlock = defineBlock<RateContent, RateInput>({
       { id: 'style', label: 'Style' },
     ],
     scale: { kind: 'numeric', min: 1, max: 10, step: 1 },
+    hideUntilReveal: true,
   }),
   defaultTimer: null,
   timerOf: (c) => c.timer,

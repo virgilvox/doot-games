@@ -163,7 +163,7 @@ const tileMin = computed(() => {
 }
 .author {
   font-weight: 800;
-  color: var(--c2);
+  color: var(--c2-text);
 }
 .votes {
   font-weight: 800;

@@ -70,7 +70,7 @@ const withHive = computed(() => answered.value && hiveKey(top.value) === myKey.v
   border: var(--bd) solid var(--line);
   box-shadow: var(--shadow-sm);
 }
-.badge.ok { background: color-mix(in srgb, var(--c5) 22%, var(--surface)); color: var(--c5); }
+.badge.ok { background: color-mix(in srgb, var(--c5) 22%, var(--surface)); color: var(--c5-text); }
 .badge.no { background: var(--surface-2); color: var(--ink-soft); }
 .hive-reveal h2 { font-size: clamp(28px, 8vw, 40px); font-weight: 800; }
 .hive-reveal p { color: var(--ink-soft); max-width: 30ch; line-height: 1.45; }

@@ -183,7 +183,7 @@ const firstName = computed(() => {
 }
 .tick {
   flex: none;
-  color: var(--c5);
+  color: var(--c5-text);
   font-size: 26px;
   font-weight: 900;
 }

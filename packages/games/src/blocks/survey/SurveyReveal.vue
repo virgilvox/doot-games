@@ -76,12 +76,12 @@ const total = computed(() => [...myHits.value].reduce((s, i) => s + (board.value
   overflow-wrap: anywhere;
 }
 .tick {
-  color: var(--c5);
+  color: var(--c5-text);
   font-weight: 800;
 }
 .bpts {
   font-weight: 800;
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .foot {
   color: var(--ink-soft);

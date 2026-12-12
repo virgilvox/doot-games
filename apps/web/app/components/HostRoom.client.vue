@@ -243,7 +243,7 @@ function endGame() {
   padding: 6px 13px;
 }
 .chip.live {
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .chip.dead {
   color: var(--mute);

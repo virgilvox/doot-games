@@ -104,7 +104,7 @@ onScopeDispose(() => {
   color: var(--mute);
 }
 .conn.live {
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .loading {
   text-align: center;

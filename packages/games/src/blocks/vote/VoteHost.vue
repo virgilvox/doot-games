@@ -365,7 +365,7 @@ onUnmounted(() => cancelSpeech())
 }
 .author {
   font-weight: 800;
-  color: var(--c2);
+  color: var(--c2-text);
   font-size: 14px;
 }
 .votes {

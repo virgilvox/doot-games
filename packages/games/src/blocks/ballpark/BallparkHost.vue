@@ -124,7 +124,7 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
   font-weight: 800;
   font-size: clamp(40px, 9vw, 88px);
   line-height: 1;
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .aunit { font-weight: 800; font-size: 24px; color: var(--ink-soft); }
 .dial {

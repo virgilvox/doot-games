@@ -276,7 +276,7 @@ onMounted(() => {
 .ticket-card { padding: 30px; }
 .roster-card { padding: 22px; }
 .roster-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-.count { color: var(--c5); font-weight: 700; }
+.count { color: var(--c5-text); font-weight: 700; }
 .pick { margin-top: 16px; }
 .pick > .kicker, .cap-row .kicker { font-size: 15px; }
 .pack-opts { display: grid; gap: 8px; margin-top: 8px; }

@@ -62,7 +62,17 @@ const correctOption = computed(() =>
 )
 // At the reveal, show a dedicated reveal picture if the author set one, else the
 // correct answer's own picture (a picture quiz keeps its image), else nothing.
-const revealImg = computed(() => props.content.revealImage?.trim() || correctOption.value?.image || '')
+// A picture that fails to load is dropped rather than drawn as an empty frame (the
+// reveal used to show a tall blank box with a hairline where the answer's face was
+// meant to be). The reveal falls back from a broken reveal picture to the answer's
+// own picture, then to the name alone.
+const broken = ref(new Set<string>())
+function markBroken(src?: string) {
+  if (!src || broken.value.has(src)) return
+  broken.value = new Set(broken.value).add(src)
+}
+const usable = (src?: string) => (src?.trim() && !broken.value.has(src.trim()) ? src.trim() : '')
+const revealImg = computed(() => usable(props.content.revealImage) || usable(correctOption.value?.image) || '')
 const answeredCount = computed(() => lockedCount.value)
 const correctCount = computed(() => (correctIndex.value >= 0 ? (counts.value[correctIndex.value] ?? 0) : 0))
 
@@ -86,7 +96,15 @@ const letter = (i: number) => String.fromCharCode(65 + i)
     <!-- Reveal: the answer on its own, so a long answer or a picture always fits
          (no cramped 4-up board, no clipped reveal). -->
     <div v-if="revealed" class="answer-focus">
-      <MediaFrame v-if="revealImg" class="answer-img" :src="revealImg" fill max-h="min(54vh, 540px)" />
+      <MediaFrame
+        v-if="revealImg"
+        :key="revealImg"
+        class="answer-img"
+        :src="revealImg"
+        fill
+        max-h="min(54vh, 540px)"
+        @error="markBroken(revealImg)"
+      />
       <div class="answer-body">
         <span class="answer-kicker">The answer</span>
         <span class="answer-label">{{
@@ -104,7 +122,7 @@ const letter = (i: number) => String.fromCharCode(65 + i)
       <ul class="board" :class="[layoutClass, { 'no-letters': !showLetters }]">
         <li v-for="(opt, i) in content.options" :key="i" class="panel">
           <span v-if="showLetters" class="letter">{{ letter(i) }}</span>
-          <img v-if="opt.image" class="othumb" :src="opt.image" alt="" />
+          <img v-if="usable(opt.image)" class="othumb" :src="usable(opt.image)" alt="" @error="markBroken(opt.image)" />
           <span class="label">
             <span class="ltext">{{ opt.label || `Option ${letter(i)}` }}</span>
             <span v-if="opt.sublabel" class="sub">{{ opt.sublabel }}</span>
@@ -240,7 +258,7 @@ const letter = (i: number) => String.fromCharCode(65 + i)
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-size: 14px;
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .answer-label {
   font-family: var(--font-display);
@@ -263,7 +281,7 @@ const letter = (i: number) => String.fromCharCode(65 + i)
   color: var(--ink-soft);
 }
 .answer-count .ac-num {
-  color: var(--c5);
+  color: var(--c5-text);
   font-weight: 800;
 }
 .status-row {

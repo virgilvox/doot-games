@@ -13,7 +13,7 @@ import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000'
-const SHOTS = '/private/tmp/claude-501/-Users-obsidian-Projects-ossuary-projects-doot-games/407e69d6-46e5-4fa0-a244-a9c33dd7cb8d/scratchpad/imgshots'
+const SHOTS = process.env.SHOT_DIR || '/tmp/image-layout-shots'
 mkdirSync(SHOTS, { recursive: true })
 const ok = (m) => console.log(`  ✓ ${m}`)
 const step = (m) => console.log(`• ${m}`)
@@ -119,7 +119,7 @@ async function run() {
     const host = await ctx.newPage()
 
     step('Host the custom draft')
-    await host.goto(`${BASE}/host/custom`)
+    await host.goto(`${BASE}/host/custom?draft=1`)
     await host.waitForSelector('button:has-text("Start game")', { timeout: 40000 })
 
     // Join a phone in the LOBBY (so it's eligible for every round, incl. the final

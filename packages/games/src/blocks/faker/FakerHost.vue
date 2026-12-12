@@ -71,7 +71,7 @@ const done = computed(() => props.state === 'locked' || props.state === 'reveal'
   font-size: clamp(44px, 9vw, 96px);
   font-weight: 800;
   line-height: 1;
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .lbl {
   font-weight: 800;

@@ -117,7 +117,7 @@ onUnmounted(() => viewer?.close())
   color: var(--mute);
 }
 .state.on {
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .fs {
   width: 36px;

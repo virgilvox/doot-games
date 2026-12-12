@@ -109,7 +109,7 @@ const shown = (b: Bar) => b.display ?? fmt(b.value)
   font-family: var(--font-display);
   font-weight: 800;
   font-size: 30px;
-  color: var(--c2);
+  color: var(--c2-text);
   line-height: 1;
 }
 .bval small {

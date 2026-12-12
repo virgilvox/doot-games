@@ -45,8 +45,17 @@ const props = withDefaults(
      * room did not produce, while the row below carries the same place badge.
      */
     crown?: boolean
+    /**
+     * Size every listed row to this height (px). The results page on the big screen
+     * works out how tall a row can be for the WHOLE ranking to fit its stage, so a
+     * short list reads large across a room and a long one still fits on one page.
+     * Unset, rows size to their content (the round stage, the phone).
+     */
+    rowHeight?: number | null
+    /** Cap on the winner's picture height. The results page gives it more room. */
+    heroMaxH?: string | null
   }>(),
-  { compact: false, kicker: "The room's #1", highlightId: null, crown: true },
+  { compact: false, kicker: "The room's #1", highlightId: null, crown: true, rowHeight: null, heroMaxH: null },
 )
 
 const winner = computed<WinnerEntry | null>(() => props.entries[0] ?? null)
@@ -78,7 +87,12 @@ const split = computed(() => !props.compact && props.crown && !!winner.value && 
 </script>
 
 <template>
-  <div v-if="winner" class="wb" :class="{ compact, split }">
+  <div
+    v-if="winner"
+    class="wb"
+    :class="{ compact, split, sized: !!rowHeight }"
+    :style="rowHeight ? { '--wb-row-h': `${rowHeight}px` } : undefined"
+  >
     <!-- One inner box, because a container cannot query ITSELF: `.wb` is the size
          container and this is the box the query re-lays-out. -->
     <div class="wb-in">
@@ -95,7 +109,7 @@ const split = computed(() => !props.compact && props.crown && !!winner.value && 
         :src="pictureOf(winner)"
         alt=""
         fit="contain"
-        :max-h="compact ? '30vh' : 'min(26vh, 260px)'"
+        :max-h="heroMaxH || (compact ? '30vh' : 'min(26vh, 260px)')"
         @error="markBroken(pictureOf(winner))"
       />
       <div class="wb-hero-text">
@@ -203,7 +217,7 @@ const split = computed(() => !props.compact && props.crown && !!winner.value && 
   font-weight: 800;
   font-size: clamp(26px, 5vw, 44px);
   line-height: 1;
-  color: var(--c2);
+  color: var(--c2-text);
 }
 .wb-name {
   font-family: var(--font-display);
@@ -295,12 +309,35 @@ const split = computed(() => !props.compact && props.crown && !!winner.value && 
 .wb-rowvalue {
   flex: none;
   font-weight: 800;
-  color: var(--c2);
+  color: var(--c2-text);
 }
 .wb-rownote {
   flex: none;
   font-size: 12px;
   color: var(--ink-soft);
+}
+
+/* Sized rows (the results page on the big screen): every row is the height the page
+   worked out so the whole ranking fits, and the type and thumbnail grow with it. */
+.wb.sized .wb-rest {
+  gap: 6px;
+  overflow: visible;
+  align-content: start;
+}
+.wb.sized .wb-row {
+  min-height: var(--wb-row-h);
+  padding: 2px 14px;
+  gap: 14px;
+}
+.wb.sized .wb-thumb {
+  width: min(64px, calc(var(--wb-row-h) - 10px));
+  height: min(64px, calc(var(--wb-row-h) - 10px));
+}
+.wb.sized .wb-label,
+.wb.sized .wb-rank,
+.wb.sized .wb-rowvalue {
+  font-size: clamp(15px, calc(var(--wb-row-h) * 0.4), 26px);
+  line-height: 1.15;
 }
 
 /* ── Phone ────────────────────────────────────────────────────────────── */

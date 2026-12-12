@@ -94,7 +94,7 @@ const votedWinner = computed(() => winners.value.some((w) => w.id === props.myIn
   display: block;
 }
 .wauthor {
-  color: var(--c2);
+  color: var(--c2-text);
   font-weight: 700;
 }
 .myvote {

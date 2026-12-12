@@ -159,11 +159,11 @@ const browseDecks = computed(() => (tab.value === 'mine' ? (mineData.value?.deck
 .deck-card { display: block; }
 .deck-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
 .deck-top { display: flex; gap: 6px; flex-wrap: wrap; }
-.badge.game { border-color: var(--c3); color: var(--c3); }
+.badge.game { border-color: var(--c3); color: var(--c3-text); }
 .deck-desc { color: var(--ink-soft); font-size: 14px; line-height: 1.45; margin: 0; }
 .deck-meta { color: var(--mute); font-size: 12px; }
 .card-cta { display: inline-block; margin-top: 2px; color: var(--primary); font-weight: 800; font-size: 14px; }
-.badge.vis-public { border-color: var(--c5); color: var(--c5); }
+.badge.vis-public { border-color: var(--c5); color: var(--c5-text); }
 .empty { color: var(--ink-soft); padding: 24px 0; line-height: 1.5; }
 .explore-link { color: var(--primary); font-weight: 700; }
 </style>

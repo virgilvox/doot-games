@@ -739,7 +739,7 @@ onUnmounted(() => {
   justify-content: space-between;
   margin-bottom: 14px;
 }
-.count { color: var(--c5); font-weight: 700; }
+.count { color: var(--c5-text); font-weight: 700; }
 .round-pick { margin-top: 16px; }
 .round-opts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .round-opt {

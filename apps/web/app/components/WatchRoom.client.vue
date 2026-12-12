@@ -142,7 +142,7 @@ const label = () => {
   letter-spacing: 0.08em;
 }
 .state.live {
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .snd {
   margin-left: auto;

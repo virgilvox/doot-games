@@ -13,7 +13,7 @@ import type { StandardResults } from '@doot-games/sdk'
 import { ConfettiBurst, Leaderboard, StatStrip, VoteBars, WinnerBoard, teamColor } from '@doot-games/ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { distributionToBars } from './derive'
-import { type Slide, distSlides, hasBars, isPodium, podiumEntries } from './slides'
+import { type PageLimits, type Slide, barsFit, distSlides, hasBars, isPodium, podiumEntries, podiumFit } from './slides'
 
 const props = withDefaults(
   defineProps<{
@@ -94,6 +94,22 @@ function teamTint(team: string, rank: number): string {
 }
 const topTeamScore = computed(() => props.results.teamLeaderboard?.[0]?.score ?? 0)
 
+// The big screen's stage height, measured (0 until then, and always 0 on a phone).
+// Every "fill the screen" decision below is a question about THIS number: a TV has
+// room for a whole ranking on one page and a short board drawn large, a 720p laptop
+// does not. Unmeasured, everything falls back to the layout sized for 720p.
+const stageH = ref(0)
+/** The slide's own padding and border, which the content cannot use. */
+const SLIDE_PAD = 60
+
+// How long a breakdown may run before it pages. The phone scrolls, so a ranking is
+// always ONE list there; a room reading a 14-subject ranking split into "continued"
+// parts on their phones asked for exactly that. The big screen pages only when its
+// stage cannot hold the rest.
+const pageLimits = computed<PageLimits>(() =>
+  props.compact ? { podium: Number.POSITIVE_INFINITY, bars: Number.POSITIVE_INFINITY } : { podium: podiumFit(stageH.value), bars: barsFit(stageH.value) },
+)
+
 // One page per major section, in narration order: standings first (the payoff),
 // then highlights, then per-question breakdowns. Stats are NOT a page; they stay
 // pinned at the bottom so the run's tally is always in view.
@@ -102,9 +118,104 @@ const rawSlides = computed<Slide[]>(() => {
   if (hasTeams.value) out.push({ kind: 'teams', label: 'Team scores' })
   if (hasLeaderboard.value) out.push({ kind: 'leaderboard', label: 'Leaderboard' })
   if (hasAwards.value) out.push({ kind: 'awards', label: AWARDS_LABEL })
-  for (const d of props.results.distributions ?? []) out.push(...distSlides(d))
+  for (const d of props.results.distributions ?? []) out.push(...distSlides(d, pageLimits.value))
   return out
 })
+
+/**
+ * The leaderboard on the big screen: ONE list, sized to fill the stage. A
+ * four-player night used to render as a two-column strip across the middle of the
+ * TV with most of the screen empty; now the rows grow until the list fills it.
+ *
+ * A row's height is linear in the board's scale, `a * scale + b`: the padding, the
+ * type and the avatar grow with it, the borders do not. The coefficients are the
+ * board's own CSS (Leaderboard.vue): a plain row is 11px padding twice, a 17px name
+ * at line-height 1.2 over a 12px detail line, a 9px gap, and 5px of border. The
+ * old flat per-row guess ignored the unscaled part and ran a 12-player board 35px
+ * off the bottom of a TV. Only a stage too short for a readable single list of the
+ * top six falls back to the two-column board.
+ */
+const LB_HERO = { a: 81, b: 5 }
+const LB_ROW = { a: 69.4, b: 6 }
+const LB_REST = { a: 19.5, b: 8 }
+// What a sized page (leaderboard, highlights, a ranking) still overflowed by after
+// its model, as a scale factor per slide (absent = the model was right). The models
+// are fits to CSS that wraps text, so measureSlide corrects them from the real page.
+const fitShrink = ref<Record<number, number>>({})
+const shrinkNow = computed(() => fitShrink.value[current.value] ?? 1)
+const lbLayout = computed(() => {
+  const n = props.results.leaderboard?.length ?? 0
+  // A few px of headroom: the model is a fit to CSS that rounds, not a measurement.
+  const avail = stageH.value - SLIDE_PAD - 8
+  if (props.compact || !stageH.value || n === 0) return { columns: 2, max: 8, scale: 1 }
+  // The board shows `max` rows, or every row when hiding one would leave a
+  // "+ 1 more" footnote (Leaderboard stretches by one rather than do that).
+  const shownFor = (m: number) => (n === m + 1 ? m + 1 : Math.min(n, m))
+  const height = (m: number, scale: number) => {
+    const rows = shownFor(m)
+    const rest = n > rows
+    const a = LB_HERO.a + (rows - 1) * LB_ROW.a + (rest ? LB_REST.a : 0) - 9
+    const b = LB_HERO.b + (rows - 1) * LB_ROW.b + (rest ? LB_REST.b : 0)
+    return a * scale + b
+  }
+  const mostAt = (scale: number) => {
+    let m = 12
+    while (m > 3 && height(m, scale) > avail) m--
+    return height(m, scale) <= avail ? m : 0
+  }
+  // Full-size rows, at least six of them (or everyone): grow them to fill the stage.
+  // Otherwise (a short 720p stage) a smaller single list of the top few, which still
+  // reads better than two columns. Two columns only when not even that fits.
+  let max = mostAt(1)
+  let floor = 1
+  if (!max || shownFor(max) < Math.min(n, 6)) {
+    max = mostAt(0.75)
+    floor = 0.75
+    if (!max || shownFor(max) < Math.min(n, 3)) return { columns: 2, max: 8, scale: 1 }
+  }
+  // The largest scale that still fits, solved from the linear model.
+  const rows = shownFor(max)
+  const rest = n > rows
+  const a = LB_HERO.a + (rows - 1) * LB_ROW.a + (rest ? LB_REST.a : 0) - 9
+  const b = LB_HERO.b + (rows - 1) * LB_ROW.b + (rest ? LB_REST.b : 0)
+  const fit = Math.min(1.9, Math.max(floor, (avail - b) / a))
+  return { columns: 1, max, scale: Math.max(0.7, fit * shrinkNow.value) }
+})
+
+/**
+ * Highlights on the big screen. The room's top-rated picture is the payoff of the
+ * night, and it used to sit in a 96px card in the middle of an empty TV. One or two
+ * cards now fill the stage (the picture as tall as the stage allows, the type
+ * growing with it); more wrap into a grid at the old size.
+ */
+const awardLayout = computed(() => {
+  const n = props.results.awards?.length ?? 0
+  if (props.compact || !stageH.value || n === 0 || n > 4) return null
+  const cols = n === 1 ? 1 : 2
+  const rows = Math.ceil(n / cols)
+  const cardH = (stageH.value - SLIDE_PAD - (rows - 1) * 10) / rows
+  const img = Math.round(Math.min(n === 1 ? 440 : 280, Math.max(72, cardH - 48)) * shrinkNow.value)
+  return { cols, img, font: Math.min(2.2, Math.max(1, img / 110)) }
+})
+
+/**
+ * A ranking on the big screen: every row as tall as the stage allows for the
+ * whole page to fit, so a short list reads large and a long one still fits.
+ */
+const podiumRowH = computed(() => {
+  const s = currentSlide.value
+  if (props.compact || !stageH.value || s?.kind !== 'dist' || !isPodium(s.dist)) return null
+  const rows = s.dist.bars.length - (s.crown ? 1 : 0)
+  if (rows <= 0) return null
+  const avail = stageH.value - SLIDE_PAD
+  const h = Math.floor(((avail - (rows - 1) * 6) / rows) * shrinkNow.value)
+  return Math.max(28, Math.min(72, h))
+})
+// The hero card wraps its picture in padding and a border (about 60px), so the
+// picture gets the stage less that, or the card ran off a short stage.
+const podiumHeroH = computed(() =>
+  stageH.value ? `${Math.round(Math.max(96, Math.min(440, stageH.value - SLIDE_PAD - 60)) * shrinkNow.value)}px` : null,
+)
 // Apply the author's chosen section order (which to lead with). Listed kinds come
 // first in that order; anything not listed keeps the default order after them. A
 // stable sort keeps multiple breakdowns in their authored order.
@@ -154,7 +265,28 @@ const stageEl = shallowRef<HTMLElement | null>(null)
 const slideOverflows = ref(false)
 async function measureSlide() {
   await nextTick()
-  const el = stageEl.value?.querySelector('.slide')
+  // Ignore jitter of a few pixels: the page count depends on this, and a dot row that
+  // wraps (or unwraps) changes the stage by a line, which must not ping-pong it.
+  const h = stageEl.value?.clientHeight ?? 0
+  if (Math.abs(h - stageH.value) > 12) {
+    stageH.value = h
+    await nextTick()
+  }
+  const slideEl = () => stageEl.value?.querySelector<HTMLElement>(`.slide[data-slide="${current.value}"]`)
+  // A sized page whose model still left it past the stage shrinks by what it
+  // overflowed, at most twice (text that rewraps does not shrink in proportion).
+  const k = currentSlide.value?.kind
+  const sized = k === 'leaderboard' || k === 'awards' || (k === 'dist' && !!currentDist.value && isPodium(currentDist.value))
+  for (let pass = 0; sized && pass < 2; pass++) {
+    const el = slideEl()
+    if (!el || el.scrollHeight - el.clientHeight <= 2) break
+    const prev = fitShrink.value[current.value] ?? 1
+    const next = Math.max(0.6, (prev * (el.clientHeight - 4)) / el.scrollHeight)
+    if (next >= prev) break
+    fitShrink.value = { ...fitShrink.value, [current.value]: next }
+    await nextTick()
+  }
+  const el = slideEl()
   slideOverflows.value = !!el && el.scrollHeight - el.clientHeight > 2
 }
 watch(
@@ -163,6 +295,10 @@ watch(
     void measureSlide()
   },
 )
+// A new stage size or a new board is a fresh fit: forget the corrections.
+watch([stageH, () => props.results], () => {
+  fitShrink.value = {}
+})
 
 function go(delta: number) {
   const n = slides.value.length
@@ -342,7 +478,9 @@ onBeforeUnmount(() => {
             <Transition name="slide">
               <section
                 :key="current"
+                :data-slide="current"
                 class="panel slide"
+                :class="{ wide: currentKind === 'leaderboard' || currentKind === 'awards' || (currentDist && isPodium(currentDist)) }"
                 role="group"
                 aria-labelledby="results-section-title"
               >
@@ -365,11 +503,17 @@ onBeforeUnmount(() => {
                   v-else-if="currentKind === 'leaderboard'"
                   :entries="results.leaderboard ?? []"
                   :highlight="me"
-                  :max="8"
-                  :columns="2"
+                  :max="lbLayout.max"
+                  :columns="lbLayout.columns"
+                  :scale="lbLayout.scale"
                   show-rest
                 />
-                <div v-else-if="currentKind === 'awards'" class="award-grid">
+                <div
+                  v-else-if="currentKind === 'awards'"
+                  class="award-grid"
+                  :class="{ fit: !!awardLayout, solo: awardLayout?.cols === 1 }"
+                  :style="awardLayout ? { '--aw-cols': awardLayout.cols, '--aw-img': `${awardLayout.img}px`, '--aw-font': awardLayout.font } : undefined"
+                >
                   <div v-for="(a, i) in results.awards" :key="i" class="award host">
                     <img v-if="awardImage(a.image)" class="award-img" :src="awardImage(a.image)" alt="" @error="markAwardBroken(a.image)" />
                     <div class="award-text">
@@ -386,6 +530,8 @@ onBeforeUnmount(() => {
                   v-else-if="currentDist && isPodium(currentDist)"
                   :entries="podiumEntries(currentDist)"
                   :crown="currentSlide?.kind === 'dist' && currentSlide.crown"
+                  :row-height="podiumRowH"
+                  :hero-max-h="podiumHeroH"
                 />
                 <VoteBars v-else-if="currentDist" :bars="distributionToBars(currentDist)" dense />
               </section>
@@ -461,9 +607,14 @@ onBeforeUnmount(() => {
 .results.compact .kicker {
   font-size: 11px;
 }
+/* One column, on a phone and on a laptop alike. Laid out in auto-fit columns, a
+   player on a desktop got the board, the highlights and a long ranking side by side,
+   each a narrow column of its own; the results read as one list, top to bottom. */
 .rgrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  width: min(760px, 100%);
+  margin: 0 auto;
   gap: 18px;
   align-items: start;
   /* Sit above the confetti (z-index 50) so falling pieces never obscure the
@@ -648,6 +799,11 @@ onBeforeUnmount(() => {
   max-height: 100%;
   overflow-y: auto;
   padding: 24px 26px;
+}
+/* The sections that size themselves to the stage (the board, the highlights, a
+   ranking) take the full width between the arrows: that is room the payoff can use. */
+.slide.wide {
+  width: 100%;
 }
 .cside {
   width: 56px;
@@ -854,6 +1010,38 @@ onBeforeUnmount(() => {
 .award-grid .award.host {
   margin-bottom: 0;
 }
+/* Sized to the stage (one to four cards): the grid takes the columns it was given
+   and each card's picture and type grow to the height the stage leaves it. */
+.award-grid.fit {
+  grid-template-columns: repeat(var(--aw-cols, 2), minmax(0, 1fr));
+  gap: 10px;
+}
+.award-grid.fit .award.host {
+  padding: 16px 22px;
+  gap: calc(16px * var(--aw-font, 1));
+}
+/* The picture keeps its own shape here (a portrait stays a portrait) instead of a
+   square crop: at this size the crop would cut off what the room voted for. */
+.award-grid.fit .award.host .award-img {
+  width: auto;
+  height: var(--aw-img);
+  max-width: 45%;
+  object-fit: contain;
+  background: var(--surface);
+}
+.award-grid.fit .award.host .al {
+  font-size: calc(12px * var(--aw-font, 1));
+}
+.award-grid.fit .award.host .as {
+  font-size: calc(22px * var(--aw-font, 1));
+  line-height: 1.1;
+}
+.award-grid.fit .award.host .av {
+  font-size: calc(28px * var(--aw-font, 1));
+}
+.award-grid.fit.solo .award.host {
+  padding: 22px 30px;
+}
 
 /* On the big screen the top-rated picture is the payoff, so show it large. */
 /* Sized so several cards fit a 720p big screen. At the old 160px a single award
@@ -897,7 +1085,7 @@ onBeforeUnmount(() => {
   font-family: var(--font-display);
   font-weight: 800;
   font-size: 28px;
-  color: var(--c2);
+  color: var(--c2-text);
   overflow-wrap: anywhere;
   text-align: right;
 }

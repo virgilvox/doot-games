@@ -76,7 +76,7 @@ const fooled = computed(() => {
   color: var(--ink-soft);
 }
 .fooled {
-  color: var(--c2);
+  color: var(--c2-text);
   font-weight: 700;
 }
 </style>

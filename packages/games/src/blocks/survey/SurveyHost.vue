@@ -125,6 +125,6 @@ const hits = computed(() => scoreSurvey(board.value, props.inputs).hits)
 .bpts {
   font-weight: 800;
   font-size: 22px;
-  color: var(--c5);
+  color: var(--c5-text);
 }
 </style>

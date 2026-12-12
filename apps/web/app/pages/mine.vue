@@ -154,7 +154,7 @@ async function setVisibility(g: SavedGameSummary, e: Event) {
 }
 .badge.vis-public {
   border-color: var(--c5);
-  color: var(--c5);
+  color: var(--c5-text);
 }
 /* Inline visibility editor on each card. Styled like a small chip; @click.stop keeps
    it from following the card link. */
@@ -172,7 +172,7 @@ async function setVisibility(g: SavedGameSummary, e: Event) {
 }
 .vis-edit.vis-public {
   border-color: var(--c5);
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .empty {
   color: var(--ink-soft);

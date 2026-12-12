@@ -89,7 +89,7 @@ function onInput(e: Event) {
   color: var(--primary);
 }
 .know-role .role-badge {
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .role-line {
   margin-top: 6px;
@@ -122,7 +122,7 @@ function onInput(e: Event) {
 .word {
   font-size: clamp(26px, 8vw, 40px);
   font-weight: 900;
-  color: var(--c5);
+  color: var(--c5-text);
   letter-spacing: 0.01em;
 }
 .unknown {

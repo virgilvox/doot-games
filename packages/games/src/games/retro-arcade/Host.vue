@@ -654,7 +654,7 @@ input[type='text'], select { font-family: var(--font-mono); font-size: 13px; col
 .join-url { font-size: 11px; color: var(--mute); word-break: break-all; text-align: center; }
 .join-count { font-size: 13px; color: var(--ink-soft); }
 .join-count b { color: var(--primary); font-weight: 800; }
-.watching { color: var(--c5); font-weight: 700; }
+.watching { color: var(--c5-text); font-weight: 700; }
 .join-btns { width: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
 .watch-note { font-size: 10px; color: var(--mute); text-align: center; }
 

@@ -347,5 +347,5 @@ function newRoom() {
 .session-board li.win { border-color: var(--c5); background: color-mix(in srgb, var(--c5) 14%, var(--surface-2)); }
 .sb-rank { font-weight: 800; color: var(--ink-soft); }
 .sb-name { font-family: var(--font-display); font-weight: 800; font-size: clamp(18px, 2.4vw, 24px); overflow-wrap: anywhere; }
-.sb-pts { font-weight: 800; font-size: clamp(20px, 2.6vw, 28px); color: var(--c5); }
+.sb-pts { font-weight: 800; font-size: clamp(20px, 2.6vw, 28px); color: var(--c5-text); }
 </style>

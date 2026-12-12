@@ -31,7 +31,7 @@ async function run() {
       try { sessionStorage.setItem('doot-game-draft', JSON.stringify(d)) } catch {}
     }, DRAFT)
     const host = await ctx.newPage()
-    await host.goto(`${BASE}/host/custom`)
+    await host.goto(`${BASE}/host/custom?draft=1`)
     await host.waitForSelector('button:has-text("Start game")', { timeout: 40000 })
     const code = (await host.textContent('.code')).trim()
     ok(`room ${code}`)

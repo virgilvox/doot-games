@@ -144,7 +144,7 @@ function onInput(e: Event) {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--c5);
+  color: var(--c5-text);
   white-space: nowrap;
 }
 </style>

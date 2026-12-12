@@ -2,8 +2,66 @@
 
 Snapshot of where Doot stands, for the next session or contributor. Pair with [`Doot-PRD.md`](./Doot-PRD.md) (the spec), [`CLAUDE.md`](./CLAUDE.md) (conventions), and [`docs/`](./docs).
 
-_Last updated: 2026-12-11. The default branch is `main` (every push to `main` deploys to
+_Last updated: 2026-12-12. The default branch is `main` (every push to `main` deploys to
 prod via CI, no staging)._
+
+> **PICTURE-NIGHT PASS: A HOST'S FEEDBACK FROM A LIVE NIGHT, AND WHAT A FULL REPLAY OF THAT
+> GAME TURNED UP (2026-12-12).** Driven by `scripts/picture-night-smoke.mjs`: a saved 44-round
+> guess -> poll -> rate night played end to end on a 1920x1080 host, four real browsers
+> (iPhone 13, iPhone SE, Pixel 5, a 1440 desktop) and 8 headless bots. It reads a real game's
+> config from `CONFIG=<json>` and swaps every picture for a same-shape placeholder
+> (`DIMS=<{url:[w,h]}>`), so a real night can be replayed without its pictures.
+>
+> **Phones stuck on the wrong screen (the worst one).** The public relay does not deliver one
+> sender's updates in order: a host stepping past a slide (or into an untimed round, which
+> opens itself) publishes ready/index/open in one tick, and phones were seen receiving
+> `open` BEFORE `ready`. They then sat on "Get ready" (or the last round's "Revealing...") for
+> a round the TV had open, and nobody could answer. The engine now RESTATES the round
+> pointer (phase, index, state, deadline) after every host move (debounced, 400ms and 1.5s:
+> `settleRoundPointer`), on every host heartbeat mid-game, and after a reconnect.
+> Repeating a value a phone already has changes nothing. Tested with a relay that delivers
+> the burst backwards (`room.test.ts`, "a relay that reorders the host burst").
+>
+> **The host's feedback (results page):** the leaderboard is ONE list that fills the TV (rows
+> scale from a linear model of the row CSS, plus a measured correction); one or two
+> Highlights fill the stage; the phone shows a long ranking as one list, never "continued"
+> parts (`distSlides` takes page limits; the phone passes none). The host `Stage` now grows
+> past 1180px on a big screen (`clamp(1180px, 88vw, 1680px)`).
+>
+> **Other fixes from the replay:**
+> - Rate on the TV: the room's score stays hidden while ratings come in (`hideUntilReveal`,
+>   default on, a live average pulled everyone toward it), then one big score, "out of 10",
+>   and how the votes spread across the scale.
+> - Phones honour a round's `showStandings: false` (the published config dropped every round
+>   field but block + content, so phones showed a stale board on every such round).
+> - A poll tie on the phone says the room was split instead of naming the first option.
+> - A slide's control bar said "Answers open, 0 / 12 locked in". Now "Slide".
+> - Palette colours used as TEXT were unreadable on light themes (Bubblegum's yellow scores
+>   were 1.1:1). Each theme now emits `--c1-text`..`--c5-text` and `--primary-text`: the same
+>   hue moved until it reads at 4.5:1 on the theme's surfaces (`themes/src/contrast.ts`).
+>   Components print text in the `-text` token; fills keep the raw colour.
+> - Images: a dead picture no longer leaves a broken-image glyph (OptionGrid, Guess host +
+>   phone reveal); the phone's Correct! shows the answer's picture and name.
+> - Uploads on phones: picking from the photo library works again (the `capture` attribute
+>   forced the camera); "Take a photo" is a separate button (Collect, Truth or Share).
+> - A game that cannot start (too big for the relay) says so in the lobby instead of
+>   silently doing nothing; the lobby shows the saved game's title, not "Custom".
+> - A text-only slide reads across a room (wider measure, larger type).
+> - The between-round standings on the TV size to the screen (smaller rows; 5/4/3 rows at
+>   1080/900/720 tall). Five full-size rows took over half a 720p screen and the reveal's
+>   picture collapsed above them.
+> - Results pages that size themselves (leaderboard, highlights, a ranking) also correct
+>   from the MEASURED page (`fitShrink` in GameResults), and a bar breakdown's page size uses
+>   the measured row pitch (74px, not 64).
+> - `image-layout-smoke` and `unlocked-pick-smoke` were stale: `/host/custom` reads an editor
+>   draft only with `?draft=1` now. Fixed.
+>
+> Verified: 1210 tests, `pnpm -r typecheck`, the 44-round replay at 1920x1080 (322 checks, 0
+> failures, nothing clips on the TV), a 720p run, `/dev/results` (every remaining overflow
+> there predates this pass and is equal or worse on the old code: `teams` Team scores 38px
+> and the `mixed`/`stress` extremes), and 13 smokes (core loop, answer, session, rank-board,
+> image-layout, host reload/lifecycle, driver start, audience, quickwins, crowd vote, new
+> games, unlocked pick).
 
 > **WHOLE-APP AUDIT: WHY REVEALS SHOWED NO ANSWER, AND WHAT ELSE WAS WRONG (2026-12-11).
 > SHIPPED: merged to `main` and deployed 2026-12-11.** 1192 tests pass (95 more than before; the

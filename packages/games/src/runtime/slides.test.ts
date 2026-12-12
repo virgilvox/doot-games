@@ -3,11 +3,13 @@ import {
   BARS_PER_PAGE,
   type Distribution,
   PODIUM_PER_PAGE,
+  barsFit,
   distSlides,
   distTitle,
   hasBars,
   isPodium,
   podiumEntries,
+  podiumFit,
   podiumHasWinner,
 } from './slides'
 
@@ -143,5 +145,38 @@ describe('podiumEntries', () => {
     const rank = podium(2)
     rank.bars[0]!.display = '#1'
     expect(podiumEntries(rank)[0]).not.toHaveProperty('value')
+  })
+})
+
+describe("the page size is the surface's, not a constant", () => {
+  const d = podium(14)
+
+  it('the phone (no limit) shows a long ranking as ONE list, never "continued" parts', () => {
+    const pages = distSlides(d, { podium: Number.POSITIVE_INFINITY, bars: Number.POSITIVE_INFINITY })
+    expect(pages).toHaveLength(1)
+    expect(pages[0]!.label).toBe('How the room rated them')
+    expect((pages[0] as { dist: Distribution }).dist.bars).toHaveLength(14)
+    expect((pages[0] as { crown: boolean }).crown).toBe(true)
+  })
+
+  it('a stage tall enough for the whole ranking gets it on one page', () => {
+    // A 1080p TV's results stage is about 600px tall.
+    expect(podiumFit(600)).toBeGreaterThanOrEqual(14)
+    expect(distSlides(d, { podium: podiumFit(600) })).toHaveLength(1)
+  })
+
+  it('a short or unmeasured stage pages exactly as it always did', () => {
+    expect(podiumFit(0)).toBe(PODIUM_PER_PAGE)
+    expect(podiumFit(200)).toBe(PODIUM_PER_PAGE)
+    expect(barsFit(0)).toBe(BARS_PER_PAGE)
+    expect(distSlides(d, { podium: podiumFit(0) })).toHaveLength(Math.ceil(14 / PODIUM_PER_PAGE))
+  })
+
+  it('a bar breakdown also takes what the stage holds', () => {
+    expect(barsFit(600)).toBeGreaterThan(BARS_PER_PAGE)
+  })
+
+  it('a nonsense limit still makes progress (one row a page at worst)', () => {
+    expect(distSlides(podium(3), { podium: 0 })).toHaveLength(3)
   })
 })

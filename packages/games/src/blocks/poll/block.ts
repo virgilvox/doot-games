@@ -41,6 +41,17 @@ export interface PollRevealSummary {
   total: number
 }
 
+/**
+ * Every option sharing the most votes, in option order; empty when nobody voted. The
+ * summary's `topIndex` names only the first of a tie, so a 4-4 room was told it "went
+ * with Yes" while the big screen showed the two level.
+ */
+export function pollLeaders(counts: readonly number[]): number[] {
+  const top = Math.max(0, ...counts)
+  if (top === 0) return []
+  return counts.flatMap((n, i) => (n === top ? [i] : []))
+}
+
 export const pollBlock = defineBlock<PollContent, PollInput>({
   kind: 'poll',
   name: 'Poll',

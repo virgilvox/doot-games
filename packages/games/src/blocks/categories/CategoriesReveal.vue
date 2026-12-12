@@ -120,7 +120,7 @@ function verdict(r: { text: string; valid: boolean; scored: boolean }): string {
   color: var(--ink-soft);
 }
 .myrows li.scored .mr-mark {
-  color: var(--c5);
+  color: var(--c5-text);
   font-size: 18px;
 }
 .foot {

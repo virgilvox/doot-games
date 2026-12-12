@@ -71,6 +71,12 @@ const PROBE_GET_TIMEOUT_MS = 700
 // as gone once its last ping is older than the window (a few missed beats).
 export const HOST_HEARTBEAT_INTERVAL_MS = 5_000
 /**
+ * When the host re-sends where the room is, after it moves (see `settleRoundPointer`).
+ * The first catches a burst the relay delivered out of order while the room is still
+ * looking at it; the second is the backstop for a slower straggler.
+ */
+export const ROUND_SETTLE_DELAYS_MS = [400, 1_500] as const
+/**
  * How stale the host's liveness may get before the room says it went away.
  *
  * Three missed beats (16s) was too tight for a real venue: a host tab that is
@@ -374,6 +380,7 @@ export class RoomRuntime {
   private unsubs: Unsubscribe[] = []
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private hostHeartbeatTimer: ReturnType<typeof setInterval> | null = null
+  private settleTimers: Array<ReturnType<typeof setTimeout>> = []
   private listeners = new Set<Listener>()
   private pendingEmit = false
 
@@ -493,6 +500,11 @@ export class RoomRuntime {
       // happened to join or leave. Forget the signature so the next host tick
       // republishes whatever the room actually looks like now.
       this.lastRosterKey = null
+      // The same goes for where the room is: a round change sent while the socket was
+      // down never left this machine, so phones would sit on the old round until the
+      // host moved again. Re-send it once the host is established (never on the first
+      // connect, where it would race the mid-game resume and publish a blank lobby).
+      if (this.me.role === 'host' && this.hostHeartbeatTimer) this.settleRoundPointer()
       this.emit()
     })
     this.relay.onDisconnect(() => {
@@ -603,6 +615,9 @@ export class RoomRuntime {
     const beat = () => {
       this.relay.emit(addr.hostPing(this.room))
       this.publishHostSession()
+      // Mid-game, every beat also restates where the room is, so a phone that missed
+      // or misordered an update converges within one beat whatever happened to it.
+      if (this.state.phase === 'active') this.publishRoundPointer()
     }
     beat()
     this.hostHeartbeatTimer = setInterval(beat, HOST_HEARTBEAT_INTERVAL_MS)
@@ -764,6 +779,8 @@ export class RoomRuntime {
     this.heartbeatTimer = null
     if (this.hostHeartbeatTimer) clearInterval(this.hostHeartbeatTimer)
     this.hostHeartbeatTimer = null
+    for (const t of this.settleTimers) clearTimeout(t)
+    this.settleTimers = []
     this.stopVisibilityWatch?.()
     this.stopVisibilityWatch = null
     this.listeners.clear()
@@ -1868,6 +1885,7 @@ export class RoomRuntime {
     this.publish(addr.phase(this.room), 'active')
     this.publishDerivedIfAny(0)
     this.publishAssignedIfAny(0)
+    this.settleRoundPointer()
     this.emit()
   }
 
@@ -2035,7 +2053,37 @@ export class RoomRuntime {
   /** Apply a host action to local state and notify listeners. */
   private transition(action: HostAction): void {
     this.state = reduce(this.state, action)
+    if (this.me.role === 'host') this.settleRoundPointer()
     this.emit()
+  }
+
+  /**
+   * Re-send where the room is (phase, round index, round state, deadline) as it is NOW.
+   *
+   * The relay does not deliver one sender's updates in the order they were sent. With
+   * a full room it was caught delivering a round's `open` BEFORE the `ready` that
+   * preceded it, and the new round's index after both: every phone then sat on "Get
+   * ready" for a round the TV had open, or on the previous round's "Revealing...",
+   * and nobody could answer. The host is the only writer of these addresses, so
+   * restating its current values once the burst is over makes every phone (and the
+   * relay's retained copy, which a joining or reconnecting phone reads) converge on
+   * the truth, whatever order the burst arrived in. Repeating a value a phone already
+   * has changes nothing on it.
+   */
+  private publishRoundPointer(): void {
+    if (this.me.role !== 'host') return
+    const { phase, round } = this.state
+    this.publish(addr.phase(this.room), phase)
+    this.publish(addr.roundIndex(this.room), round.index)
+    this.publish(addr.roundState(this.room), round.state)
+    this.publish(addr.roundDeadline(this.room), round.deadline)
+  }
+
+  /** Restate the round pointer shortly after the host moves (debounced: a burst of
+   *  moves, like a slide stepping through open/lock/reveal/next, settles once). */
+  private settleRoundPointer(): void {
+    for (const t of this.settleTimers) clearTimeout(t)
+    this.settleTimers = ROUND_SETTLE_DELAYS_MS.map((ms) => setTimeout(() => this.publishRoundPointer(), ms))
   }
 
   private assertHost(): void {

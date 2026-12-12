@@ -146,9 +146,18 @@ function toggleSfx(on: boolean) {
   sfx.value?.setMuted(!on)
   if (on) sfx.value?.arm()
 }
+// Starting can FAIL: a game too large for one relay frame throws a clear,
+// host-facing message before it half-publishes. Uncaught, that message went to the
+// console and the host saw a Start button that did nothing at all.
+const startError = ref('')
 function startGame() {
   armSfx()
-  room.host.start()
+  startError.value = ''
+  try {
+    room.host.start()
+  } catch (e) {
+    startError.value = e instanceof Error ? e.message : String(e)
+  }
 }
 
 const now = ref(0)
@@ -247,6 +256,13 @@ const hasPromptColumn = computed(
 const answer = computed(() =>
   state.value === 'reveal' ? room.answerKeyFor(index.value) : undefined,
 )
+// The lobby names the game the host actually saved. A saved custom game showed the
+// block mixer's own name and pitch ("Custom", "Mix any blocks into one game...")
+// above the room, instead of its title.
+const lobbyTitle = computed(() => config.value?.title?.trim() || props.plugin.manifest.name)
+const lobbyDesc = computed(() =>
+  lobbyTitle.value === props.plugin.manifest.name ? props.plugin.manifest.description ?? '' : '',
+)
 
 const joinUrl = computed(() => {
   const code = room.code.value
@@ -275,6 +291,9 @@ const isSolo = computed(() => !!block.value?.solo)
 // collects answers, so label the state by what's actually happening.
 const isJudge = computed(() => !!block.value?.derive)
 const stateLabel = computed(() => {
+  // A slide opens itself so it can advance in one tap, but nobody answers it: it
+  // read "Answers open · 0 / 12 locked in" while the room looked at a title card.
+  if (isDisplay.value) return 'Slide'
   const labels = {
     ready: 'Get ready',
     open: isJudge.value ? 'Voting open' : 'Answers open',
@@ -434,6 +453,19 @@ watch(
 )
 
 const standings = computed(() => room.standings.value as StandardResults | undefined)
+// The between-round standings share the stage with the round's own reveal (the
+// answer, the room's score), so they size to the screen: smaller rows, and fewer of
+// them on a short one. Five full-size rows took more than half a 720p screen and the
+// reveal's picture collapsed to nothing above them.
+const viewH = ref(typeof window === 'undefined' ? 1080 : window.innerHeight)
+function onResize() {
+  viewH.value = window.innerHeight
+}
+onMounted(() => window.addEventListener('resize', onResize))
+onUnmounted(() => window.removeEventListener('resize', onResize))
+const peekFit = computed(() =>
+  viewH.value >= 1000 ? { max: 5, scale: 0.85 } : viewH.value >= 820 ? { max: 4, scale: 0.75 } : { max: 3, scale: 0.7 },
+)
 // Show the running standings on the big screen during the reveal beat of a scored
 // round (not on a display/slide round, and only once there's something to show).
 const showStandings = computed(
@@ -576,7 +608,7 @@ watch(
     // 'open' the whole time, so can('lock') stays true); a delegated driver must not cut
     // it short. start/next/finish still flow for the normal round handoff.
     if (isSolo.value && (a === 'lock' || a === 'reveal')) return
-    if (a === 'start' && room.host.can('start')) room.host.start()
+    if (a === 'start' && room.host.can('start')) startGame()
     else if (a === 'open' && room.host.can('open')) room.host.openVoting()
     else if (a === 'lock' && room.host.can('lock')) room.host.lock()
     else if (a === 'startVote' && room.host.can('reveal') && isMakeRound.value) startVote()
@@ -644,8 +676,8 @@ watch(
     </section>
     <section class="panel roster-card">
       <div class="lobby-head">
-        <h2 class="lobby-title">{{ plugin.manifest.name }}</h2>
-        <p v-if="plugin.manifest.description" class="lobby-desc">{{ plugin.manifest.description }}</p>
+        <h2 class="lobby-title">{{ lobbyTitle }}</h2>
+        <p v-if="lobbyDesc" class="lobby-desc">{{ lobbyDesc }}</p>
         <p v-if="unscorable.length" class="lobby-warn" role="alert">
           <Icon name="flag" :size="16" />
           <span>
@@ -812,6 +844,10 @@ watch(
           Start game
         </DButton>
       </div>
+      <p v-if="startError" class="lobby-warn" role="alert">
+        <Icon name="flag" :size="16" />
+        <span><b>The game could not start.</b> {{ startError }}</span>
+      </p>
       <p class="note">
         Players who join after you start can only play rounds from when they joined.
       </p>
@@ -906,7 +942,9 @@ watch(
       v-if="showStandings && standings"
       :results="standings"
       :teams="teams"
-      max-height="min(52vh, 480px)"
+      :max="peekFit.max"
+      :scale="peekFit.scale"
+      max-height="min(40vh, 420px)"
       class="host-standings"
     />
 
@@ -920,7 +958,7 @@ watch(
       :round-count="playableTotal"
       :state-label="stateLabel"
       :locked-in="lockCount.locked"
-      :total="answering ? lockCount.total : 0"
+      :total="answering && !isDisplay ? lockCount.total : 0"
     >
       <CountdownRing v-if="countdown" :remaining="countdown.remaining" :total="countdown.total" />
       <!-- Display blocks: one button advances past the slide. -->
@@ -1032,7 +1070,7 @@ watch(
   margin-bottom: 14px;
 }
 .count {
-  color: var(--c5);
+  color: var(--c5-text);
   font-weight: 700;
 }
 .round-pick {
@@ -1227,7 +1265,7 @@ watch(
      roots and page-scroll as before. The offset is a deliberate ceiling for the host
      big screen (a single-row bar); since the bar is normal-flow (not an overlay), an
      under-estimate degrades to a small scroll, never to covering content. */
-  max-height: calc(100dvh - 104px);
+  max-height: calc(100dvh - 112px);
 }
 /* The scrollable round-content region. flex:1 + min-height:0 means it takes the
    space left after the control bar and, because its overflow is not visible, its

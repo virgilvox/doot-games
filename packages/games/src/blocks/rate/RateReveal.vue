@@ -78,6 +78,6 @@ const rated = computed(() => rows.value.some((r) => r.mine != null))
 .cat { font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; font-size: 13px; }
 .vals { display: flex; gap: 14px; }
 .you, .room { font-weight: 800; font-size: 20px; color: var(--ink); }
-.room { color: var(--c2); }
+.room { color: var(--c2-text); }
 .vals small { display: block; font-size: 10px; font-weight: 700; color: var(--mute); text-transform: uppercase; }
 </style>

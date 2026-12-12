@@ -15,7 +15,11 @@
 
 <style scoped>
 .stage-wrap {
-  max-width: 1180px;
+  /* 1180px on a laptop, but a TV (1920 wide, usually at 100% zoom) used to leave a
+     third of the screen empty around a narrow column, so the results and answer
+     cards looked lost in the middle of the room's screen. Grow with the viewport
+     up to a cap past which lines get too long to read across a room. */
+  max-width: clamp(1180px, 88vw, 1680px);
   margin: 0 auto;
   padding: 18px 26px 26px;
   display: flex;

@@ -110,8 +110,12 @@ img {
   }
 }
 
-/* Screen-reader-only content. */
-.sr-only {
+/* Screen-reader-only content. `.visually-hidden` is the same thing under the name the
+   file pickers use (a native <input type=file> kept focusable inside a styled label);
+   it was never defined, so those pickers drew the browser's raw "Choose File" control
+   inside the button. */
+.sr-only,
+.visually-hidden {
   position: absolute;
   width: 1px;
   height: 1px;

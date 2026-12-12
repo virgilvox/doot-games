@@ -45,7 +45,9 @@ describe('css generation', () => {
     const vars = themeToCssVars(themes.doot.tokens)
     expect(vars['--bg']).toBe('#FBF1E4')
     expect(vars['--primary']).toBe('#FF5A33')
-    expect(Object.keys(vars)).toHaveLength(TOKEN_KEYS.length)
+    // One variable per token, plus a text-safe twin of each palette colour.
+    expect(Object.keys(vars)).toHaveLength(TOKEN_KEYS.length + 6)
+    for (const key of ['c1', 'c2', 'c3', 'c4', 'c5', 'primary']) expect(vars[`--${key}-text`]).toBeTruthy()
   })
 
   it('emits a rule per theme plus the font root', () => {

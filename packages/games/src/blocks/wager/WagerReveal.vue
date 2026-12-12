@@ -58,7 +58,7 @@ const answerLabel = computed(() => props.reveal?.correctLabel ?? '')
   border: var(--bd) solid var(--line);
   box-shadow: var(--shadow-sm);
 }
-.badge.ok { background: color-mix(in srgb, var(--c5) 22%, var(--surface)); color: var(--c5); }
+.badge.ok { background: color-mix(in srgb, var(--c5) 22%, var(--surface)); color: var(--c5-text); }
 .badge.no { background: var(--surface-2); color: var(--ink-soft); }
 .wager-reveal h2 { font-size: clamp(32px, 9vw, 48px); font-weight: 800; }
 .wager-reveal p { color: var(--ink-soft); max-width: 30ch; line-height: 1.45; }

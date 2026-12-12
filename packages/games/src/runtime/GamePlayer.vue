@@ -35,6 +35,12 @@ const showStandings = computed(
     // after the game ends, so gate on the phase too).
     room.phase.value === 'active' &&
     (state.value === 'reveal' || state.value === 'locked') &&
+    // The same rule the big screen follows: a round its author set to keep the
+    // standings hidden (a poll, a rating whose winner comes later) shows none here
+    // either, and a slide has none. Phones used to show the LAST round's standings
+    // on those, which read as a stale board.
+    !block.value?.display &&
+    (rounds.value[index.value] as { showStandings?: boolean } | undefined)?.showStandings !== false &&
     (standings.value?.leaderboard?.length ?? 0) > 0,
 )
 

@@ -5,7 +5,7 @@
  * to mark the answer). Correctness is shown with a check mark as well as color,
  * so it does not rely on color alone.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 interface Opt {
   label: string
@@ -33,6 +33,15 @@ const total = computed(() =>
 )
 const letter = (i: number) => String.fromCharCode(65 + i)
 const pct = (i: number) => (props.counts ? ((props.counts[i] ?? 0) / total.value) * 100 : 0)
+// A picture that will not load (a hotlinked image that died, a CDN that turns this
+// browser away) drops out of the row instead of leaving a broken-image glyph where
+// the player was meant to recognise someone. The label still says who it is.
+const broken = ref(new Set<string>())
+function markBroken(src?: string) {
+  if (!src || broken.value.has(src)) return
+  broken.value = new Set(broken.value).add(src)
+}
+const pictureOf = (o: Opt) => (o.image && !broken.value.has(o.image) ? o.image : '')
 </script>
 
 <template>
@@ -53,7 +62,7 @@ const pct = (i: number) => (props.counts ? ((props.counts[i] ?? 0) / total.value
     >
       <span v-if="counts" class="fill" :style="{ width: `${pct(i)}%` }" />
       <span v-if="showLetters" class="letter">{{ letter(i) }}</span>
-      <img v-if="o.image" :src="o.image" alt="" class="othumb" />
+      <img v-if="pictureOf(o)" :src="pictureOf(o)" alt="" class="othumb" @error="markBroken(o.image)" />
       <span class="olabel">
         <span class="otext">{{ o.label || `Option ${letter(i)}` }}</span>
         <span v-if="o.sublabel" class="osub">{{ o.sublabel }}</span>
@@ -155,7 +164,7 @@ const pct = (i: number) => (props.counts ? ((props.counts[i] ?? 0) / total.value
 }
 .mark {
   font-weight: 800;
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .opt.sel {
   background: var(--primary);

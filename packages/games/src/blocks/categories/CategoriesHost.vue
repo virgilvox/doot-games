@@ -115,7 +115,7 @@ const breakdown = computed(() => scoreCategories(props.content, props.inputs).br
   overflow-wrap: anywhere;
 }
 .ans li.scored {
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .ans li.dup {
   color: var(--mute);

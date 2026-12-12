@@ -103,7 +103,7 @@ function yesPct(r: Row) {
 }
 .pts {
   font-weight: 800;
-  color: var(--c2);
+  color: var(--c2-text);
   flex: none;
 }
 .bar {
@@ -149,6 +149,6 @@ function yesPct(r: Row) {
 }
 .author {
   font-weight: 800;
-  color: var(--c2);
+  color: var(--c2-text);
 }
 </style>

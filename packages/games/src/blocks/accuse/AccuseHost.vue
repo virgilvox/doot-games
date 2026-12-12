@@ -158,7 +158,7 @@ const maxVotes = computed(() => Math.max(1, ...tallies.value.map((t) => t.votes)
   font-size: clamp(16px, 3vw, 22px);
 }
 .word-line b {
-  color: var(--c5);
+  color: var(--c5-text);
 }
 .tally {
   list-style: none;

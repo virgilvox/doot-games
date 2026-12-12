@@ -27,9 +27,14 @@ const props = withDefaults(
      *  in the top few, and a board that never shows them their own score is the
      *  wrong answer to the only question they came to the results page with. */
     pinHighlighted?: boolean
+    /** Grow every row by this factor (1 = phone size). The big screen sizes a short
+     *  board UP to fill the stage, so four players read as a list across the room
+     *  rather than a thin strip in the middle of a TV. */
+    scale?: number
   }>(),
-  { highlight: null, max: 8, columns: 1, showRest: false, pinHighlighted: false },
+  { highlight: null, max: 8, columns: 1, showRest: false, pinHighlighted: false, scale: 1 },
 )
+const avatarSize = (leader: boolean) => Math.round((leader ? 44 : 32) * props.scale)
 
 // Hiding exactly one player behind a "+ 1 more" line is worse than just showing them,
 // so the cut stretches by one rather than trading a row for a footnote.
@@ -80,7 +85,7 @@ const isMe = (e: Entry) => !!props.highlight && (e.id === props.highlight || e.n
 </script>
 
 <template>
-  <div class="lb-wrap">
+  <div class="lb-wrap" :style="{ '--lb-scale': scale }">
     <ol class="lb" :class="{ cols: columns > 1 }" :style="{ '--lb-cols': columns }">
       <li
         v-for="e in ranked"
@@ -89,7 +94,7 @@ const isMe = (e: Entry) => !!props.highlight && (e.id === props.highlight || e.n
         :class="{ first: e.hero, crowned: e.leader, me: isMe(e) }"
       >
         <span class="rank">{{ e.leader ? '★' : e.rank }}</span>
-        <Avatar :name="e.name" :id="e.id ?? e.name" :size="e.leader ? 44 : 32" class="av" />
+        <Avatar :name="e.name" :id="e.id ?? e.name" :size="avatarSize(e.leader)" class="av" />
         <span class="who">
           <span class="nm">
             {{ e.name }}
@@ -108,7 +113,7 @@ const isMe = (e: Entry) => !!props.highlight && (e.id === props.highlight || e.n
     <ol v-if="pinnedRow" class="lb pinned">
       <li class="lb-row me">
         <span class="rank">{{ pinnedRow.rank }}</span>
-        <Avatar :name="pinnedRow.name" :id="pinnedRow.id ?? pinnedRow.name" :size="32" class="av" />
+        <Avatar :name="pinnedRow.name" :id="pinnedRow.id ?? pinnedRow.name" :size="avatarSize(false)" class="av" />
         <span class="who">
           <span class="nm">{{ pinnedRow.name }}<span class="you">You</span></span>
           <span v-if="pinnedRow.detail" class="dt">{{ pinnedRow.detail }}</span>
@@ -132,7 +137,7 @@ const isMe = (e: Entry) => !!props.highlight && (e.id === props.highlight || e.n
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: calc(9px * var(--lb-scale, 1));
   min-width: 0;
 }
 /* Two (or more) columns for the big screen: the winner keeps the full width, so the
@@ -162,7 +167,7 @@ const isMe = (e: Entry) => !!props.highlight && (e.id === props.highlight || e.n
 }
 .lb-rest {
   align-self: center;
-  font-size: 13px;
+  font-size: calc(13px * var(--lb-scale, 1));
   color: var(--ink-soft);
 }
 /* The viewer's own row, kept on the board below the cut. */
@@ -186,19 +191,19 @@ const isMe = (e: Entry) => !!props.highlight && (e.id === props.highlight || e.n
 .lb-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: calc(12px * var(--lb-scale, 1));
   background: var(--surface-2);
   border: var(--bd) solid var(--line-soft);
-  border-radius: 13px;
-  padding: 11px 14px;
+  border-radius: calc(13px * var(--lb-scale, 1));
+  padding: calc(11px * var(--lb-scale, 1)) calc(14px * var(--lb-scale, 1));
 }
 /* The winner stands out: a brighter card, a gold star, a bigger avatar and name. */
 .lb-row.first {
   border-color: var(--c1);
   background: color-mix(in srgb, var(--c1) 12%, var(--surface-2));
   box-shadow: var(--shadow-sm);
-  padding: 14px;
-  gap: 14px;
+  padding: calc(14px * var(--lb-scale, 1));
+  gap: calc(14px * var(--lb-scale, 1));
 }
 /* A co-leader in a tie: starred and tinted, but not blown up to hero size. */
 .lb-row.crowned:not(.first) {
@@ -206,7 +211,7 @@ const isMe = (e: Entry) => !!props.highlight && (e.id === props.highlight || e.n
   background: color-mix(in srgb, var(--c1) 8%, var(--surface-2));
 }
 .lb-row.crowned:not(.first) .rank {
-  color: var(--c1);
+  color: var(--c1-text);
 }
 .lb-row.me {
   border-color: var(--primary);
@@ -219,14 +224,14 @@ const isMe = (e: Entry) => !!props.highlight && (e.id === props.highlight || e.n
   flex: none;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: 22px;
-  width: 30px;
+  font-size: calc(22px * var(--lb-scale, 1));
+  width: calc(30px * var(--lb-scale, 1));
   text-align: center;
   color: var(--mute);
 }
 .lb-row.first .rank {
-  color: var(--c1);
-  font-size: 30px;
+  color: var(--c1-text);
+  font-size: calc(30px * var(--lb-scale, 1));
 }
 .av {
   flex: none;
@@ -242,25 +247,25 @@ const isMe = (e: Entry) => !!props.highlight && (e.id === props.highlight || e.n
    instead of being cut off with an ellipsis. */
 .nm {
   font-weight: 800;
-  font-size: 17px;
+  font-size: calc(17px * var(--lb-scale, 1));
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
 .lb-row.first .nm {
-  font-size: 20px;
+  font-size: calc(20px * var(--lb-scale, 1));
 }
 .dt {
-  font-size: 12px;
+  font-size: calc(12px * var(--lb-scale, 1));
   font-weight: 600;
   color: var(--mute);
 }
 .sc {
   flex: none;
   font-weight: 800;
-  font-size: 20px;
-  color: var(--c5);
+  font-size: calc(20px * var(--lb-scale, 1));
+  color: var(--c5-text);
 }
 .lb-row.first .sc {
-  font-size: 26px;
+  font-size: calc(26px * var(--lb-scale, 1));
 }
 </style>

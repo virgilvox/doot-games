@@ -1329,7 +1329,7 @@ onUnmounted(() => {
   margin-bottom: 14px;
 }
 .count {
-  color: var(--c5);
+  color: var(--c5-text);
   font-weight: 700;
 }
 .cap-pick {

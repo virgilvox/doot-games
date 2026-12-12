@@ -39,7 +39,7 @@ withDefaults(
   font-family: var(--font-display);
   font-weight: 800;
   font-size: 34px;
-  color: var(--c1);
+  color: var(--c1-text);
 }
 .sl {
   font-family: var(--font-mono);

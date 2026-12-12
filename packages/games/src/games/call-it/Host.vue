@@ -372,7 +372,7 @@ onMounted(() => {
 .ticket-card { padding: 30px; }
 .roster-card { padding: 22px; }
 .roster-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-.count { color: var(--c5); font-weight: 700; }
+.count { color: var(--c5-text); font-weight: 700; }
 .pick { margin-top: 16px; }
 .pick .kicker { font-size: 15px; }
 .cap-row { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; }

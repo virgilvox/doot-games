@@ -585,7 +585,7 @@ onMounted(() => {
 .ticket-card { padding: 30px; }
 .roster-card { padding: 22px; }
 .roster-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-.count { color: var(--c5); font-weight: 700; }
+.count { color: var(--c5-text); font-weight: 700; }
 .round-pick, .tier-pick { margin-top: 16px; }
 .round-opts, .seg { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .round-opt, .seg-btn {

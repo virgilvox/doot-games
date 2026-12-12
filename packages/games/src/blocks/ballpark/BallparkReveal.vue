@@ -61,9 +61,9 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
   border: var(--bd) solid var(--line);
   box-shadow: var(--shadow-sm);
 }
-.badge.ok { background: color-mix(in srgb, var(--c5) 22%, var(--surface)); color: var(--c5); }
+.badge.ok { background: color-mix(in srgb, var(--c5) 22%, var(--surface)); color: var(--c5-text); }
 .badge.no { background: var(--surface-2); color: var(--ink-soft); }
-.bp-reveal h2 { font-size: clamp(34px, 10vw, 52px); font-weight: 800; color: var(--c5); }
+.bp-reveal h2 { font-size: clamp(34px, 10vw, 52px); font-weight: 800; color: var(--c5-text); }
 .bp-reveal h2 small { font-size: 0.45em; color: var(--ink-soft); font-weight: 700; }
 .bp-reveal p { color: var(--ink-soft); max-width: 30ch; line-height: 1.45; }
 .bp-reveal b { color: var(--ink); }

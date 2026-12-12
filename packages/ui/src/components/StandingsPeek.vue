@@ -38,8 +38,11 @@ const props = withDefaults(
      *  big screen passes a taller value so a few full-size rows aren't clipped + made
      *  to scroll (a TV can't scroll). It still caps for very large rooms. */
     maxHeight?: string
+    /** Row size, passed to the board (1 = its normal size). The big screen shrinks the
+     *  rows on a short screen so the round's own reveal keeps the stage. */
+    scale?: number
   }>(),
-  { me: null, teams: () => [], max: 5, title: 'Standings so far', maxHeight: '30vh' },
+  { me: null, teams: () => [], max: 5, title: 'Standings so far', maxHeight: '30vh', scale: 1 },
 )
 
 const teamRows = computed(() => props.results.teamLeaderboard ?? [])
@@ -67,6 +70,7 @@ function teamTint(team: string, rank: number): string {
       :entries="results.leaderboard ?? []"
       :highlight="me"
       :max="max"
+      :scale="scale"
     />
   </div>
 </template>
