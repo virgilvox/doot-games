@@ -113,6 +113,27 @@ describe('ballpark revealSummary', () => {
   })
 })
 
+describe('ballpark revealSummary on a tie for closest', () => {
+  it('names every tied guesser, as the aggregate pays each of them the bonus', () => {
+    const inputs = new Map<string, BallparkInput>([
+      ['A', { value: 90 }],
+      ['B', { value: 110 }],
+      ['C', { value: 150 }],
+    ])
+    const s = ballparkBlock.revealSummary!({ content, inputs, answer: key, players }) as BallparkRevealSummary
+    expect(s.closestPids.sort()).toEqual(['A', 'B'])
+    expect(['A', 'B']).toContain(s.closestPid)
+    const frag = ballparkBlock.aggregate!({
+      rounds: [{ index: 0, content }],
+      inputsFor: () => inputs,
+      answerFor: () => key,
+      players,
+    })
+    const board = Object.fromEntries((frag.leaderboard ?? []).map((e) => [e.id, e.score]))
+    expect(board.A).toBe(board.B)
+  })
+})
+
 describe('ballpark redaction', () => {
   it('strips the answer from published content', () => {
     const redacted = ballparkBlock.redactContent!({ ...content, answer: 100 })

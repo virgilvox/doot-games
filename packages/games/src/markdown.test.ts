@@ -477,3 +477,167 @@ describe('parseMarkdownGame', () => {
     expect(SCHEMAS.poll!.safeParse(rounds[0]!.content).success).toBe(true)
   })
 })
+
+type Choice = { options: Array<{ label: string }>; correct: number }
+const choiceOf = (md: string) => {
+  const g = parseMarkdownGame(md)
+  return { ...(g.rounds[0]!.content as Choice), warnings: g.warnings, block: g.rounds[0]!.block, content: g.rounds[0]!.content }
+}
+
+describe('parseMarkdownGame: deck blocks', () => {
+  it('a bare "## deck" heading warns about the missing id instead of throwing', () => {
+    const g = parseMarkdownGame('# T\n## deck\nq, a\n1, 2\n## poll\nprompt: P\n- x\n- y')
+    expect(g.warnings.join(' ')).toMatch(/needs an id/)
+    expect(g.decks).toBeUndefined()
+    expect(g.rounds.map((r) => r.block)).toEqual(['poll'])
+  })
+
+  it('keeps an empty first TSV cell in its column (rows are not trimmed)', () => {
+    const g = parseMarkdownGame('## deck d\nname\tcity\tnote\n\tParis\tx\nAda\t\t\n## poll\n- a\n- b')
+    const d = (g.decks?.d as { inline: { rows: Array<Record<string, unknown>> } }).inline
+    expect(d.rows).toEqual([
+      { name: '', city: 'Paris', note: 'x' },
+      { name: 'Ada', city: '', note: '' },
+    ])
+    expect(g.warnings).not.toContainEqual(expect.stringMatching(/cells, expected/))
+  })
+
+  it('treats a "# " line inside a deck as data, not a new game title', () => {
+    const g = parseMarkdownGame('# Real Title\n## deck d\ntag, n\n# hashtag, 1\nplain, 2\n## poll\n- a\n- b')
+    expect(g.title).toBe('Real Title')
+    const d = (g.decks?.d as { inline: { rows: Array<Record<string, unknown>> } }).inline
+    expect(d.rows).toEqual([
+      { tag: '# hashtag', n: 1 },
+      { tag: 'plain', n: 2 },
+    ])
+  })
+})
+
+describe('parseMarkdownGame: answer keys', () => {
+  it('only strips a real flag, so other trailing parentheses stay in the label', () => {
+    const c = choiceOf('## guess\n- Leonardo da Vinci (1452)\n- Michelangelo (correct)')
+    expect(c.options.map((o) => o.label)).toEqual(['Leonardo da Vinci (1452)', 'Michelangelo'])
+    expect(c.correct).toBe(1)
+    expect(c.warnings).toEqual([])
+  })
+
+  it('keeps a "(none)" option and indexes (correct) on the final option list', () => {
+    const c = choiceOf('## guess\n- (none)\n- A\n- B (correct)')
+    expect(c.options.map((o) => o.label)).toEqual(['(none)', 'A', 'B'])
+    expect(c.correct).toBe(2)
+    expect(SCHEMAS.guess!.safeParse(c.content).success).toBe(true)
+    // A blank item is dropped before the index is taken.
+    const blank = choiceOf('## buzzer\n- (correct)\n- A\n- B (correct)')
+    expect(blank.options.map((o) => o.label)).toEqual(['A', 'B'])
+    expect(blank.correct).toBe(1)
+  })
+
+  it('warns when no option is marked (correct) and uses the first', () => {
+    for (const kind of ['guess', 'wager', 'buzzer']) {
+      const c = choiceOf(`## ${kind}\n- A\n- B`)
+      expect(c.correct).toBe(0)
+      expect(c.warnings.join(' ')).toMatch(/marked "\(correct\)"/)
+    }
+  })
+
+  it('warns when two options are marked (correct) and uses the first', () => {
+    const c = choiceOf('## wager\n- A\n- B (correct)\n- C (correct)')
+    expect(c.correct).toBe(1)
+    expect(c.warnings.join(' ')).toMatch(/marks 2 options/)
+  })
+
+  it('keeps a lone option as the answer and pads with a placeholder, with a warning', () => {
+    const c = choiceOf('## guess\n- Paris (correct)')
+    expect(c.options.map((o) => o.label)).toEqual(['Paris', 'Option B'])
+    expect(c.correct).toBe(0)
+    expect(c.warnings.join(' ')).toMatch(/at least 2/)
+    expect(SCHEMAS.guess!.safeParse(c.content).success).toBe(true)
+  })
+
+  it('skips the (correct) warning when a deck fills the answer', () => {
+    const c = choiceOf('## deck d\nq, a\nQ1, B\n## guess\ndraw: 1\nbind: correct = d.a\n- A\n- B')
+    expect(c.warnings).toEqual([])
+  })
+
+  it('reads a ballpark answer with thousands separators, and warns on a missing or unreadable one', () => {
+    const ok = parseMarkdownGame('## ballpark\nprompt: How tall is Everest (m)?\nanswer: 8,849')
+    expect((ok.rounds[0]!.content as { answer: number }).answer).toBe(8849)
+    expect(ok.warnings).toEqual([])
+    const bad = parseMarkdownGame('## ballpark\nanswer: about 9000')
+    expect((bad.rounds[0]!.content as { answer: number }).answer).toBe(0)
+    expect(bad.warnings.join(' ')).toMatch(/Could not read "answer: about 9000"/)
+    expect(parseMarkdownGame('## ballpark\nprompt: P').warnings.join(' ')).toMatch(/needs "answer:"/)
+  })
+
+  it('reads m:ss and "30s" timers, and warns on an unreadable one instead of taking its first digits', () => {
+    expect(choiceOf('## guess\ntimer: 1:30\n- A (correct)\n- B').content).toMatchObject({ timer: 90 })
+    expect(choiceOf('## guess\ntimer: 30s\n- A (correct)\n- B').content).toMatchObject({ timer: 30 })
+    const bad = choiceOf('## guess\ntimer: 2.5 min\n- A (correct)\n- B')
+    expect(bad.content).toMatchObject({ timer: 20 })
+    expect(bad.warnings.join(' ')).toMatch(/Could not read "timer: 2.5 min"/)
+    const vote = parseMarkdownGame('## quip\nprompt: P\nvotetimer: 0:45')
+    expect((vote.rounds[1]!.content as { timer: number }).timer).toBe(45)
+  })
+})
+
+describe('parseMarkdownGame: content the block schemas accept', () => {
+  it('clamps quip, hivemind, and fill maxlength to the schema caps, with warnings', () => {
+    const q = parseMarkdownGame('## quip\nprompt: P\nmaxlength: 500')
+    expect((q.rounds[0]!.content as { maxLength: number }).maxLength).toBe(280)
+    const h = parseMarkdownGame('## hivemind\nprompt: P\nmaxlength: 500')
+    expect((h.rounds[0]!.content as { maxLength: number }).maxLength).toBe(120)
+    const f = parseMarkdownGame('## fill\ntemplate: The {a} sat.\nmaxlength: 100')
+    expect((f.rounds[0]!.content as { maxLength: number }).maxLength).toBe(60)
+    for (const g of [q, h, f]) {
+      expect(g.warnings.join(' ')).toMatch(/over the limit/)
+      for (const r of g.rounds) expect(SCHEMAS[r.block]!.safeParse(r.content).success).toBe(true)
+    }
+  })
+
+  it('shortens long tier item and band labels, with warnings', () => {
+    const long = 'x'.repeat(70)
+    const g = parseMarkdownGame(`## tier\ntiers: ${'S'.repeat(30)} | A\n- ${long}\n- B`)
+    const c = g.rounds[0]!.content as { items: Array<{ label: string }>; tiers: Array<{ label: string }> }
+    expect(c.items[0]!.label).toHaveLength(60)
+    expect(c.tiers[0]!.label).toHaveLength(18)
+    expect(g.warnings.join(' ')).toMatch(/tier item .* shortened to 60/)
+    expect(SCHEMAS.tier!.safeParse(c).success).toBe(true)
+  })
+
+  it('falls back to a default for an empty spectrum pole, with a warning', () => {
+    const g = parseMarkdownGame('## spectrum\nprompt: P\nleft:\nright: Yes')
+    expect(g.rounds[0]!.content).toMatchObject({ leftLabel: 'Disagree', rightLabel: 'Yes' })
+    expect(g.warnings.join(' ')).toMatch(/"left:" on "## spectrum" is empty/)
+    expect(SCHEMAS.spectrum!.safeParse(g.rounds[0]!.content).success).toBe(true)
+  })
+
+  it('emits only schema-valid rounds for a spec full of out-of-range values', () => {
+    const g = parseMarkdownGame(
+      [
+        '## guess', '- (correct)', '## wager', '- Only one', '## buzzer', 'points: 12.7', '- A', '- B (correct)',
+        '## survey', 'guesses: 50', '- A', '## spectrum', 'left:', 'right:', '## hivemind', 'maxlength: 9999',
+        '## quip', 'maxlength: 9999', 'truth: T', '## fill', 'maxlength: 0.5', '## tier', `- ${'y'.repeat(99)}`,
+        '- z', '## ballpark', 'answer: 1,234.5', '## draw', 'vote: yes', 'timer: 9:99',
+      ].join('\n'),
+    )
+    expect(g.rounds.length).toBeGreaterThan(10)
+    for (const r of g.rounds) {
+      const res = SCHEMAS[r.block]!.safeParse(r.content)
+      expect(res.success, `${r.block}: ${JSON.stringify((res as { error?: unknown }).error)}`).toBe(true)
+    }
+  })
+})
+
+describe('choice block schemas', () => {
+  const blocks = { guess: guessBlock, wager: wagerBlock, buzzer: buzzerBlock }
+  for (const [kind, block] of Object.entries(blocks)) {
+    it(`${kind}: rejects an answer index past the last option, keeps -1 (redacted) and the defaults valid`, () => {
+      const base = block.defaultContent() as Choice
+      expect(block.contentSchema.safeParse(base).success).toBe(true)
+      const past = block.contentSchema.safeParse({ ...base, correct: base.options.length })
+      expect(past.success).toBe(false)
+      expect(past.error?.issues[0]?.path).toEqual(['correct'])
+      expect(block.contentSchema.safeParse({ ...base, correct: -1 }).success).toBe(true)
+    })
+  }
+})

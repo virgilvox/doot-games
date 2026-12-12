@@ -204,6 +204,86 @@ describe('RoomRuntime host actions', () => {
   })
 })
 
+describe('RoomRuntime derive `local` content', () => {
+  it('publishes the redacted copy, keeps the full one host-side', async () => {
+    const hub = new FakeHub()
+    const host = makeHost(hub, () => 0)
+    const player = makePlayer(hub, 'Ann', () => 0)
+    await host.connect()
+    await player.connect()
+    host.loadGame({
+      ...GAME,
+      deriveContent: (index: number) =>
+        index === 0
+          ? {
+              publish: { image: 'p', correct: -1 } as RelayValue,
+              local: { image: 'p', correct: 1 } as RelayValue,
+            }
+          : undefined,
+    })
+    host.start()
+    await flush()
+    // The relay (and so every phone) only ever saw the redacted copy...
+    expect(hub.store.get(addr.roundContent('ABCD', 0))).toEqual({ image: 'p', correct: -1 })
+    expect(player.runtimeContentFor(0)).toEqual({ image: 'p', correct: -1 })
+    // ...while the host's own views and reveal summary read the full copy.
+    expect(host.runtimeContentFor(0)).toEqual({ image: 'p', correct: 1 })
+  })
+})
+
+describe('RoomRuntime config size guard', () => {
+  it('measures the encoded size, so a config in CJK is not undercounted', async () => {
+    const hub = new FakeHub()
+    const host = makeHost(hub, () => 0)
+    await host.connect()
+    // 25k characters is ~25 KB as a JS string length but ~75 KB encoded as UTF-8.
+    const text = '漢'.repeat(25_000)
+    host.loadGame({ ...GAME, config: { prompt: text } as RelayValue })
+    expect(() => host.start()).toThrow(/too large to broadcast/)
+    // Nothing went out: the room was not half-started.
+    expect(hub.store.get(addr.phase('ABCD'))).not.toBe('active')
+  })
+})
+
+describe('RoomRuntime own-option ids (hide your own entry by id)', () => {
+  it('tells each author which options are theirs, and forgets them on the next game', async () => {
+    const hub = new FakeHub()
+    const host = makeHost(hub, () => 0)
+    await host.connect()
+    const ann = makePlayer(hub, 'Ann', () => 0)
+    await ann.connect()
+    await flush()
+    const annId = ann.me.id
+    host.loadGame({
+      ...GAME,
+      deriveContent: (index: number) =>
+        index === 0
+          ? {
+              publish: { options: [{ id: 'o0' }, { id: 'o1' }] } as RelayValue,
+              owners: { [annId]: ['o1'], other: [] },
+            }
+          : undefined,
+    })
+    host.start()
+    await flush()
+    expect(ann.ownOptionsFor(0)).toEqual(['o1'])
+    expect(ann.ownOptionsFor(1)).toBeUndefined()
+
+    // A list left on the relay by an earlier game (another run) is ignored, so a stale
+    // id can't hide a real option in this game.
+    await host.finish({ winner: 'x' } as RelayValue)
+    host.nextGame({ ...GAME })
+    await flush()
+    expect(hub.store.get(addr.roundOwnForPlayer('ABCD', 0, annId))).toBeNull()
+    hub.set(addr.roundOwnForPlayer('ABCD', 0, annId), {
+      run: 'an-old-run',
+      ids: ['o0'],
+    } as RelayValue)
+    await flush()
+    expect(ann.ownOptionsFor(0)).toBeUndefined()
+  })
+})
+
 describe('RoomRuntime join presence (A3)', () => {
   it('shows a joiner in the roster from the profile alone, before any ping arrives', async () => {
     const hub = new FakeHub()
@@ -259,7 +339,10 @@ describe('RoomRuntime join presence (A3)', () => {
 
     const pid = playerId('ABCD', 'Lobby')
     expect(player.joinedAtIndex).toBe(0)
-    expect(hub.store.get(addr.playerProfile('ABCD', pid))).toEqual({ name: 'Lobby', joinedAtIndex: 0 })
+    expect(hub.store.get(addr.playerProfile('ABCD', pid))).toMatchObject({
+      name: 'Lobby',
+      joinedAtIndex: 0,
+    })
     // The fast path skips the four authoritative reads entirely in the lobby.
     expect(relay.getCalls).toHaveLength(0)
     // And the host rosters them at once.
@@ -383,6 +466,105 @@ describe('RoomRuntime sessions (nextGame)', () => {
     rounds: [{ timer: null }],
     answerKeys: { 0: { correct: 0 } as RelayValue },
   }
+
+
+  it('lets a late joiner play every round of the NEXT game (was locked out of 0..N-1)', async () => {
+    const hub = new FakeHub()
+    const now = () => 0
+    const game = { ...GAME, rounds: [{ timer: null }, { timer: null }] }
+    const host = makeHost(hub, now)
+    await host.connect()
+    host.loadGame(game)
+    host.start()
+    host.openVoting()
+    host.lock()
+    host.reveal()
+    host.next(); // round 1: Lee joins now
+    const lee = makePlayer(hub, 'Lee', now)
+    await lee.connect()
+    await flush()
+    expect(lee.joinedAtIndex).toBe(1)
+    await host.finish({ winner: 'x' } as RelayValue)
+
+    host.nextGame(GAME2)
+    await flush()
+    expect(lee.joinedAtIndex).toBe(0)
+    host.openVoting()
+    await flush()
+    lee.submit({ choice: 0 } as RelayValue)
+    await flush()
+    expect(host.inputsFor(0).size).toBe(1)
+    expect(host.recentPlayers().find((p) => p.name === 'Lee')?.joinedAtIndex).toBe(0)
+  })
+
+  it('a phone that slept through Play again starts the next game at 0, not its old join index', async () => {
+    const hub = new FakeHub()
+    const now = () => 0
+    const game = { ...GAME, rounds: [{ timer: null }, { timer: null }] }
+    const host = makeHost(hub, now)
+    await host.connect()
+    host.loadGame(game)
+    host.start()
+    host.openVoting()
+    host.lock()
+    host.reveal()
+    host.next(); // round 1: Lee joins now
+    const lee = makePlayer(hub, 'Lee', now)
+    await lee.connect()
+    await flush()
+    expect(lee.joinedAtIndex).toBe(1)
+    lee.dispose(); // the phone sleeps: it sees neither the results nor the restart
+
+    await host.finish({ winner: 'x' } as RelayValue)
+    host.nextGame(GAME2)
+    await flush()
+    // The host reset everyone in the room to 0 for the new game.
+    expect(host.recentPlayers().find((p) => p.name === 'Lee')?.joinedAtIndex).toBe(0)
+
+    // Lee wakes up and reloads during game 2, round 0. Their saved profile says
+    // joinedAtIndex 1, but it belongs to the previous game.
+    const lee2 = makePlayer(hub, 'Lee', now)
+    await lee2.connect()
+    await flush()
+    expect(lee2.joinedAtIndex).toBe(0)
+    host.openVoting()
+    await flush()
+    lee2.submit({ choice: 0 } as RelayValue)
+    await flush()
+    expect(host.inputsFor(0).size).toBe(1)
+    expect(host.recentPlayers().find((p) => p.name === 'Lee')?.joinedAtIndex).toBe(0)
+  })
+
+  it('a host ignores the join index on a profile left over from an earlier game', async () => {
+    const hub = new FakeHub()
+    const now = () => 0
+    const game = { ...GAME, rounds: [{ timer: null }, { timer: null }] }
+    const host = makeHost(hub, now)
+    await host.connect()
+    host.loadGame(game)
+    host.start()
+    host.openVoting()
+    host.lock()
+    host.reveal()
+    host.next()
+    const lee = makePlayer(hub, 'Lee', now)
+    await lee.connect()
+    await flush()
+    lee.dispose()
+    await host.finish({ winner: 'x' } as RelayValue)
+    host.nextGame(GAME2)
+    await flush()
+    // Lee's stale profile (joinedAtIndex 1, previous run) is replayed, e.g. on a host
+    // socket reconnect. It must not lock Lee out of round 0 again.
+    const stale = hub.store.get(addr.playerProfile('ABCD', lee.me.id)) as {
+      joinedAtIndex: number
+      run: string
+    }
+    expect(stale.joinedAtIndex).toBe(1)
+    hub.set(addr.playerProfile('ABCD', lee.me.id), { ...stale } as RelayValue)
+    await flush()
+    expect(host.recentPlayers().find((p) => p.name === 'Lee')?.joinedAtIndex).toBe(0)
+  })
 
   it('swaps in the next game, re-enters active at round 0, and republishes meta', async () => {
     const hub = new FakeHub()
@@ -758,6 +940,25 @@ describe('RoomRuntime teams (P5)', () => {
     expect(ada.myTeam).toBeNull()
   })
 
+  it('a player who picked a team still sees the host move them (auto-balance)', async () => {
+    const hub = new FakeHub()
+    const now = () => 0
+    const host = makeHost(hub, now)
+    await host.connect()
+    host.loadGame(GAME)
+    host.start()
+    const ada = makePlayer(hub, 'Ada', now)
+    await ada.connect()
+    await flush()
+    ada.setTeam('Red')
+    expect(ada.myTeam).toBe('Red')
+    await flush()
+    // The host balances the teams and moves Ada to Blue.
+    host.assignTeam(ada.me.id, 'Blue')
+    await flush()
+    expect(ada.myTeam).toBe('Blue')
+  })
+
   it('setTeam is a no-op for the host (only players pick their own team)', async () => {
     const hub = new FakeHub()
     const host = makeHost(hub, () => 0)
@@ -1089,7 +1290,10 @@ describe('RoomRuntime host + player over a shared relay', () => {
 
     const pid = playerId('ABCD', 'Robin')
     expect(player.joinedAtIndex).toBe(0)
-    expect(hub.store.get(addr.playerProfile('ABCD', pid))).toEqual({ name: 'Robin', joinedAtIndex: 0 })
+    expect(hub.store.get(addr.playerProfile('ABCD', pid))).toMatchObject({
+      name: 'Robin',
+      joinedAtIndex: 0,
+    })
 
     // The host sees the player in its roster (heartbeat published on join).
     expect(host.recentPlayers().map((p) => p.name)).toContain('Robin')
@@ -1348,6 +1552,58 @@ describe('host reload mid-game recovery', () => {
     expect(snap.round.state).toBe('open')
     // The relay's phase was never overwritten with 'lobby' (players stay in-game).
     expect(hub.store.get(addr.phase('ABCD'))).toBe('active')
+  })
+
+  it('restores the reveal summary when reloaded ON a reveal (Ballpark went blank)', async () => {
+    const hub = new FakeHub()
+    const now = () => 1_000
+    const game = { ...GAME, resumable: true, revealSummary: () => ({ answer: 42 }) as RelayValue }
+
+    const host1 = makeTokenHost(hub, now, 'tok1')
+    await host1.connect()
+    host1.loadGame(game)
+    host1.start()
+    host1.openVoting()
+    host1.lock()
+    host1.reveal()
+    host1.dispose()
+
+    const host2 = makeTokenHost(hub, now, 'tok1')
+    await connectThenLoad(host2, game)
+    expect(host2.getSnapshot().round.state).toBe('reveal')
+    expect(host2.roundRevealFor(0)).toEqual({ answer: 42 })
+  })
+
+  it('a restart after a lobby fallback clears the old run (answers, inputs) before round 0', async () => {
+    const hub = new FakeHub()
+    const now = () => 1_000
+    const game = { ...GAME, resumable: false }
+
+    const host1 = makeTokenHost(hub, now, 'tok1')
+    await host1.connect()
+    host1.loadGame(game)
+    host1.start()
+    const ann = makePlayer(hub, 'Ann', now)
+    await ann.connect()
+    await flush()
+    host1.openVoting()
+    ann.submit({ choice: 1 } as RelayValue)
+    host1.lock()
+    host1.reveal(); // round 0's key is now retained on the relay
+    expect(hub.store.get(addr.roundAnswer('ABCD', 0))).toEqual({ correct: 1 })
+    host1.dispose()
+
+    // Reload of a non-resumable game: lobby, then Start again.
+    const host2 = makeTokenHost(hub, now, 'tok1')
+    await connectThenLoad(host2, game)
+    expect(host2.getSnapshot().phase).toBe('lobby')
+    host2.start()
+    await flush()
+    // Round 0 is 'ready' again; its answer must NOT already be readable.
+    expect(hub.store.get(addr.roundAnswer('ABCD', 0)) ?? null).toBeNull()
+    // Nobody has answered the new run, on either screen.
+    expect(host2.inputsFor(0).size).toBe(0)
+    expect(ann.inputFor(0) ?? null).toBeNull()
   })
 
   it('does NOT resume a non-resumable (two-phase) game; resets to lobby', async () => {

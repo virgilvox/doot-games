@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { collectBlock } from '../blocks/collect/block'
 import { doodleBlock } from '../blocks/doodle/block'
 import { guessBlock } from '../blocks/guess/block'
 import { wavelengthBlock } from '../blocks/wavelength/block'
@@ -40,6 +41,10 @@ describe('canSubmitInput', () => {
 })
 
 describe('inputNeedsRebuild', () => {
+  it('keeps a picked Collect photo or typed line across a reconnect', () => {
+    expect(inputNeedsRebuild(collectBlock as never, { kind: 'photo', prompt: 'p' }, { media: 'data:x' })).toBe(false)
+    expect(inputNeedsRebuild(collectBlock as never, { kind: 'text', prompt: 'p' }, { text: 'hi' })).toBe(false)
+  })
   it('spots an input built for the other branch of a mode-switching block', () => {
     // Doodle Chain: the shared content says "write", the player's SECRET content
     // says "draw". The secret one arrives second, on its own address.

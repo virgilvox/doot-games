@@ -143,7 +143,9 @@ async function run() {
     ok('second call resolved; board carried across')
 
     step('End the game -> results')
-    await host.click('button:has-text("End game")')
+    // The game's own End game (it publishes results), not the shell header's, which
+    // asks for confirmation and starts a fresh room.
+    await host.locator('button:has-text("End game")').last().click()
     await host.waitForSelector('.results, .results-wrap', { timeout: 60000 })
     const headline = await host.locator('.results h1, .rhead h1').first().textContent().catch(() => '')
     ok(`final results reached: "${(headline || '').trim()}"`)

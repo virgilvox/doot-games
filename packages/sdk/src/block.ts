@@ -27,6 +27,11 @@ export interface BlockResultsContext<Content = unknown, Input = unknown> {
   /** This block's rounds, each carrying its index, content, and the id of the group
    *  it belongs to (if any), so a block can roll grouped rounds together. */
   rounds: Array<{ index: number; content: Content; group?: string }>
+  /** How many rounds of this block the WHOLE game has. Running standings score only
+   *  the rounds played so far, so `rounds` can be a prefix of the game; a rule about
+   *  "the final round" must read this, not `rounds.length`, or the standings double a
+   *  different round than the final results do. Absent means `rounds` is the game. */
+  totalRounds?: number
   inputsFor: (index: number) => Map<string, Input>
   /** The answer key for a round (the host holds these privately). */
   answerFor: (index: number) => unknown
@@ -123,6 +128,10 @@ export interface RevealContext<Content = unknown, Input = unknown> {
    *  only when "the crowd's votes count" is on, so the published reveal tally matches
    *  the scored tally. Absent/empty otherwise. */
   audienceVotes?: Map<string, Input>
+  /** Where this round sits among the game's scored rounds of the same block: its
+   *  zero-based `position` and the `count` of them. Lets a reveal show the points the
+   *  round actually scores (e.g. a final-round multiplier). Absent in editor previews. */
+  blockRound?: { position: number; count: number }
 }
 
 /** A block's contribution to the results page; fragments are merged across blocks. */
@@ -138,6 +147,11 @@ export interface ResultsFragment {
    *  function of its headcount). Such a board is left out of a mixed game's total, and
    *  still stands alone, crown and all, when its block is the whole game. */
   leaderboardOwnScale?: boolean
+  /** For an own-scale board that DOES have a points reading: the same standing as
+   *  points (a bankroll's net win or loss). `scoreGame` adds this instead of the
+   *  own-scale board when the block is mixed with scored blocks, and rolls it up for
+   *  teams. Omit when the units never become points (nominations). */
+  pointsLeaderboard?: LeaderboardEntry[]
   awards?: Array<{ label: string; subject: string; value?: string | number; image?: string }>
   distributions?: Distribution[]
   stats?: StatItem[]

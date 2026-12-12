@@ -14,7 +14,12 @@
  * metadata, which is how Claude discovers the OAuth flow.
  */
 import { gameCatalog } from '@doot-games/games/catalog'
-import { parseMarkdownGame, parseSheet } from '@doot-games/games/markdown'
+import {
+  DEFAULT_TITLE,
+  type ParsedGame,
+  parseMarkdownGame,
+  parseSheet,
+} from '@doot-games/games/markdown'
 import { withMcpAuth } from 'better-auth/plugins'
 
 const SERVER_INFO = { name: 'doot', title: 'Doot', version: '0.1.0' }
@@ -62,7 +67,8 @@ cover: https://...          (optional; a cover image URL - first host one with u
 tags: trivia, party         (optional; up to 8 short comma-separated tags)
 
 Then one or more rounds. Each round is a "## <block>" heading, then "key: value" lines and "- item" lines.
-"timer:" is seconds, or "none". "image:" is an optional image URL shown with the prompt (host it with upload_image first).
+"timer:" is seconds (or m:ss like 1:30), or "none". "image:" is an optional image URL shown with the prompt (host it with upload_image first).
+Only "(correct)" at the end of a "- choice" line is a mark; any other text in parentheses stays part of the choice.
 Header fields above also work as save_game / update_game / set_game_meta arguments, which OVERRIDE the spec header.
 
 == STANDALONE BLOCKS (one heading = one round) ==
@@ -131,20 +137,21 @@ Japan, Tokyo, https://img.example/jp.png
 
 ## guess
 prompt: What is the capital?
-image: x
 draw: 2
-bind: prompt = capitals.country
+bind: subject = capitals.country
 bind: image = capitals.flag
-- (the room picks; bind the answer too, or author fixed options)
+bind: correct = capitals.capital
+- Paris
+- Tokyo
+- Berlin
+(A bound "correct" cell names an option's text or its 1-based number, so no "(correct)" mark is needed.)
 
 REUSABLE DECKS (a library): instead of inlining CSV, save a deck once with save_deck and LINK it from many games. A "## deck <name>" block with a single line "link: <deckId>" references a library deck (it resolves to its current rows at play time, so editing the deck updates every game that links it). list_my_decks gives you the deckId. Example:
-## deck trivia
+## deck prompts
 link: lib_ab12cd34ef56
-## guess
-prompt: Question?
+## hivemind
 draw: 5
-bind: prompt = trivia.question
-bind: correct = trivia.answer
+bind: prompt = prompts.prompt
 
 REMIX A FLAGSHIP WITH YOUR OWN CONTENT: many flagships play a built-in pool, but a creator can swap in their own deck. list_game_types marks each remixable game with a "contentDeck" kind. There are two shapes:
 - PROMPT games (quip-clash, open-mic, backronym, most-likely, hivemind, sketch-spot, split-room, tier-list): one text column. Use remix_game with the prompts as "csv" (one per line) and it saves a host-ready remix in one step. No markdown needed.
@@ -203,7 +210,7 @@ const TOOLS = [
   {
     name: 'validate_doot_game',
     description:
-      'Validate a Doot game written in the markdown format. Returns the parsed title, theme, rounds, and any warnings to fix. Call until clean, then save_game.',
+      'Validate a Doot game written in the markdown format. Returns the parsed title, theme, rounds, any warnings to fix, and any errors that would stop save_game (it runs the same checks the save does). Call until clean, then save_game.',
     inputSchema: {
       type: 'object',
       properties: { markdown: { type: 'string', description: 'The game spec in Doot markdown format.' } },
@@ -245,7 +252,7 @@ const TOOLS = [
   {
     name: 'update_game',
     description:
-      "Replace the rounds (and optionally title/theme/metadata) of one of the user's existing games, by gameId, with a new markdown spec. Get the gameId from list_my_games or a prior save_game. To change ONLY metadata (description/visibility/remixable/cover/tags) without re-sending the rounds, use set_game_meta instead.",
+      "Replace the rounds of one of the user's existing games, by gameId, with a new markdown spec. Get the gameId from list_my_games or a prior save_game. The spec's rounds replace all of the old ones. Kept from the stored game: its type, its game settings, its content decks unless the spec defines decks (a remix's attached deck is always kept), its title and theme unless the spec or arguments set them, and each round's name and results/standings options where the same block type sits at the same position. Sections are kept only when the round count is unchanged. A game that is not a Custom game can only use the block types it already has. To change ONLY metadata (description/visibility/remixable/cover/tags) without re-sending the rounds, use set_game_meta instead.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -315,12 +322,16 @@ const TOOLS = [
   },
   {
     name: 'update_deck',
-    description: "Replace a deck's rows (and optionally its name/kind/visibility/remixable) by deckId, with new CSV/TSV. Get the deckId from list_my_decks. A game that links this deck picks up the change automatically.",
+    description:
+      "Replace a deck's rows (and optionally its name/kind/visibility/remixable) by deckId, with new CSV/TSV. Get the deckId from list_my_decks. Fields you leave out, including the name, keep their current values. A game that links this deck picks up the change automatically.",
     inputSchema: {
       type: 'object',
       properties: {
         deckId: { type: 'string', description: 'The id of the deck to update (from list_my_decks or save_deck).' },
-        name: { type: 'string', description: 'Optional new name.' },
+        name: {
+          type: 'string',
+          description: 'Optional new name; left out, the deck keeps its name.',
+        },
         csv: { type: 'string', description: 'The full new rows as CSV or TSV; the first row is the column headers.' },
         kind: { type: 'string', enum: ['generic', 'quiz', 'prompt', 'card'], description: 'Optional descriptor hint.' },
         description: { type: 'string', description: 'Optional one-line description.' },
@@ -400,7 +411,113 @@ function resolveMeta(parsed: ReturnType<typeof parseMarkdownGame>, args: Record<
   }
 }
 
-async function callTool(name: string, args: Record<string, unknown>, userId: string): Promise<ToolResult> {
+/** Schema issues as readable lines; a round path reads "Round 3 (guess) draw: ...". */
+function issueLines(
+  issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>,
+  rounds: ReadonlyArray<{ block: string }> = [],
+): string[] {
+  return issues.map((i) => {
+    const [a, b, n, ...rest] = i.path
+    if (a === 'config' && b === 'rounds' && typeof n === 'number') {
+      const block = rounds[n]?.block
+      return `Round ${n + 1}${block ? ` (${block})` : ''}${rest.length ? ` ${rest.map(String).join('.')}` : ''}: ${i.message}`
+    }
+    return i.path.length ? `${i.path.map(String).join('.')}: ${i.message}` : i.message
+  })
+}
+
+const MAX_ROUNDS = 50
+
+/** The save_game body for a parsed spec. validate_doot_game runs the same body
+ *  through the same schema, so a spec it passes is one the save accepts. */
+function saveBody(parsed: ParsedGame, args: Record<string, unknown>) {
+  const title = (
+    typeof args.title === 'string' && args.title.trim() ? args.title.trim() : parsed.title
+  ).slice(0, 120)
+  const rounds = parsed.rounds
+    .slice(0, MAX_ROUNDS)
+    .map((r) => ({ ...r, content: r.content as Record<string, unknown> }))
+  const themeId = parsed.themeId && KNOWN_THEMES.has(parsed.themeId) ? parsed.themeId : undefined
+  const meta = resolveMeta(parsed, args)
+  const visibility = meta.visibility ?? 'private'; // privacy-safe default
+  return {
+    rounds,
+    themeId,
+    meta,
+    visibility,
+    body: {
+      pluginId: 'custom',
+      themeId,
+      visibility,
+      ...(meta.description !== undefined ? { description: meta.description } : {}),
+      ...(meta.forkable !== undefined ? { forkable: meta.forkable } : {}),
+      ...(meta.coverImage ? { coverImage: meta.coverImage } : {}),
+      ...(meta.tags ? { tags: meta.tags } : {}),
+      config: { title, rounds, ...(parsed.decks ? { decks: parsed.decks } : {}) },
+    },
+  }
+}
+
+type StoredConfig = NonNullable<Awaited<ReturnType<typeof getGame>>>['config']
+type NewRound = ParsedGame['rounds'][number]
+
+/**
+ * Fold what a markdown spec can't express back in from the stored config, for
+ * update_game: settings always; decks unless the spec has its own (a remix's `pool`
+ * deck always); sections only when the round count is unchanged; a round's name,
+ * results/standings flags and sources only where the same block sits at the same
+ * index (and, for a source, the round it points at is unchanged too).
+ */
+function carryStored(prev: StoredConfig, rounds: NewRound[], specDecks: ParsedGame['decks']) {
+  const sameKind = (i: number) => i >= 0 && prev.rounds[i]?.block === rounds[i]?.block
+  const sameCount = prev.rounds.length === rounds.length
+  const merged = rounds.map((r, i) => {
+    const old = prev.rounds[i]
+    const out: Record<string, unknown> = { ...r }
+    if (old && sameKind(i)) {
+      if (old.name !== undefined) out.name = old.name
+      if (old.inResults !== undefined) out.inResults = old.inResults
+      if (old.showStandings !== undefined) out.showStandings = old.showStandings
+      if (old.from?.length && old.from.every((s) => s < i && sameKind(s))) out.from = old.from
+      const shareSrc = old.fromShares ? (old.fromShares.from ?? i - 1) : -1
+      if (old.fromShares && shareSrc < i && sameKind(shareSrc)) out.fromShares = old.fromShares
+    }
+    if (sameCount && old?.group !== undefined) out.group = old.group
+    return out
+  })
+  let decks: Record<string, unknown> | undefined = specDecks ?? prev.decks
+  if (prev.decks?.pool && !decks?.pool) decks = { ...decks, pool: prev.decks.pool }
+  return {
+    rounds: merged,
+    ...(decks && Object.keys(decks).length ? { decks } : {}),
+    ...(sameCount && prev.groups ? { groups: prev.groups } : {}),
+    ...(prev.settings ? { settings: prev.settings } : {}),
+  }
+}
+
+/** The tools that write to the account (games, decks, uploads). */
+const WRITE_TOOLS = new Set([
+  'save_game',
+  'update_game',
+  'set_game_meta',
+  'save_deck',
+  'update_deck',
+  'remix_game',
+  'upload_image',
+])
+
+// Exported for mcp.test.ts; Nitro only mounts the default export.
+export async function callTool(
+  name: string,
+  args: Record<string, unknown>,
+  userId: string,
+): Promise<ToolResult> {
+  // A banned account can't write through Claude any more than through the site:
+  // ban-guard only sees /api/*, and this route authenticates by bearer token.
+  if (WRITE_TOOLS.has(name)) {
+    const suspended = await suspendedMessage(userId)
+    if (suspended) return text(suspended, true)
+  }
   if (name === 'list_game_types') {
     const types = gameCatalog.map((g) => ({
       id: g.id,
@@ -418,12 +535,26 @@ async function callTool(name: string, args: Record<string, unknown>, userId: str
     if (!md.trim()) return text('Provide the game as markdown in the "markdown" argument.', true)
     if (md.length > 50_000) return text('Spec too long (50000 character limit).', true)
     const parsed = parseMarkdownGame(md)
+    // Validate through the same schema the web route uses (title<=120, rounds<=50,
+    // draw<=200, tag/deck caps) so the MCP path can't store an oversized or
+    // malformed game, and validate_doot_game can't pass a spec the save rejects.
+    const { rounds, themeId, meta, visibility, body } = saveBody(parsed, args)
+    const input = gameInputSchema.safeParse(body)
+    const errors = input.success ? [] : issueLines(input.error.issues, rounds)
+    const dropped = parsed.rounds.length - rounds.length
     if (name === 'validate_doot_game') {
-      const rounds = parsed.rounds.map((r, i) => {
+      const list = parsed.rounds.map((r, i) => {
         const c = r.content as Record<string, unknown>
         return { n: i + 1, block: r.block, prompt: typeof c.prompt === 'string' ? c.prompt : '' }
       })
-      const ok = parsed.warnings.length === 0
+      const warnings =
+        dropped > 0
+          ? [
+              ...parsed.warnings,
+              `Only the first ${MAX_ROUNDS} rounds are saved (${dropped} more were found).`,
+            ]
+          : parsed.warnings
+      const ok = warnings.length === 0 && errors.length === 0 && parsed.rounds.length > 0
       return text(
         JSON.stringify(
           {
@@ -431,9 +562,14 @@ async function callTool(name: string, args: Record<string, unknown>, userId: str
             title: parsed.title,
             theme: parsed.themeId ?? null,
             roundCount: parsed.rounds.length,
-            rounds,
-            warnings: parsed.warnings,
-            next: ok ? 'Valid. Call save_game to add it to the account.' : 'Fix the warnings, then validate again.',
+            rounds: list,
+            warnings,
+            errors,
+            next: ok
+              ? 'Valid. Call save_game to add it to the account.'
+              : errors.length
+                ? 'save_game would reject this. Fix the errors (and any warnings), then validate again.'
+                : 'Fix the warnings, then validate again.',
           },
           null,
           2,
@@ -445,27 +581,7 @@ async function callTool(name: string, args: Record<string, unknown>, userId: str
     if (!parsed.rounds.length) {
       return text(`No valid rounds were parsed. ${parsed.warnings.join(' ')}`, true)
     }
-    const rawTitle = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : parsed.title
-    const allRounds = parsed.rounds.map((r) => ({ block: r.block, content: r.content as Record<string, unknown> }))
-    const rounds = allRounds.slice(0, 50)
-    const themeId = parsed.themeId && KNOWN_THEMES.has(parsed.themeId) ? parsed.themeId : undefined
-    const meta = resolveMeta(parsed, args)
-    const visibility = meta.visibility ?? 'private' // privacy-safe default
-    // Validate through the same schema the web route uses (title<=120, rounds<=50,
-    // etc.) so the MCP path can't store an oversized or malformed game.
-    const input = gameInputSchema.safeParse({
-      pluginId: 'custom',
-      themeId,
-      visibility,
-      ...(meta.description !== undefined ? { description: meta.description } : {}),
-      ...(meta.forkable !== undefined ? { forkable: meta.forkable } : {}),
-      ...(meta.coverImage ? { coverImage: meta.coverImage } : {}),
-      ...(meta.tags ? { tags: meta.tags } : {}),
-      config: { title: rawTitle.slice(0, 120), rounds, ...(parsed.decks ? { decks: parsed.decks } : {}) },
-    })
-    if (!input.success) {
-      return text(`Could not save: ${input.error.issues.map((i) => i.message).join('; ')}`, true)
-    }
+    if (!input.success) return text(`Could not save: ${errors.join('; ')}`, true)
     const { id } = await createGame(input.data, userId)
     return text(
       JSON.stringify(
@@ -479,7 +595,7 @@ async function callTool(name: string, args: Record<string, unknown>, userId: str
           remixable: meta.forkable ?? false,
           hasCover: !!meta.coverImage,
           roundsSaved: rounds.length,
-          droppedRounds: allRounds.length - rounds.length,
+          droppedRounds: dropped,
           warnings: parsed.warnings,
           message: `Saved to the account (${visibility}). Open the link to review, theme, and host it.${
             meta.coverImage ? '' : ' Tip: add a cover image with upload_image + set_game_meta.'
@@ -518,31 +634,66 @@ async function callTool(name: string, args: Record<string, unknown>, userId: str
     if (!gameId) return text('Provide the gameId of the game to update (from list_my_games).', true)
     if (!md.trim()) return text('Provide the new game as markdown in the "markdown" argument.', true)
     if (md.length > 50_000) return text('Spec too long (50000 character limit).', true)
+    const notOwned = 'No game with that id is owned by this account, so nothing was updated.'
+    // The stored game decides what may be written: updateGame keeps its type, and
+    // the spec can't express its settings, sections, or per-round options.
+    const stored = await getGame(gameId, userId)
+    if (!stored || stored.ownerId !== userId) return text(notOwned, true)
     const parsed = parseMarkdownGame(md)
     if (!parsed.rounds.length) return text(`No valid rounds were parsed. ${parsed.warnings.join(' ')}`, true)
-    const rawTitle = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : parsed.title
-    const allRounds = parsed.rounds.map((r) => ({ block: r.block, content: r.content as Record<string, unknown> }))
-    const rounds = allRounds.slice(0, 50)
+    const rawTitle =
+      typeof args.title === 'string' && args.title.trim()
+        ? args.title.trim()
+        : // No "# Title" line in the spec: keep the stored title, not the parser default.
+          parsed.title === DEFAULT_TITLE
+          ? stored.title
+          : parsed.title
+    const allRounds = parsed.rounds.map((r) => ({
+      ...r,
+      content: r.content as Record<string, unknown>,
+    }))
+    const rounds = allRounds.slice(0, MAX_ROUNDS)
+    if (stored.pluginId !== 'custom') {
+      // A non-Custom type only offers its own blocks. The server can't see a type's
+      // block list, so allow the kinds the stored game already uses.
+      const entry = gameCatalog.find((g) => g.id === stored.pluginId)
+      const offered = new Set(stored.config.rounds.map((r) => r.block))
+      if (entry?.pool) offered.add(entry.pool.placeholderBlock)
+      const foreign = [...new Set(rounds.map((r) => r.block))].filter((b) => !offered.has(b))
+      if (foreign.length) {
+        return text(
+          `This is a ${entry?.name ?? stored.pluginId} game, and update_game keeps a game's type, so its rounds can only use the blocks it already has (${[...offered].join(', ')}). This spec adds ${foreign.join(', ')}. Save it as a new game with save_game instead${
+            stored.config.decks?.pool
+              ? ', or change the content this remix plays with update_deck'
+              : ''
+          }.`,
+          true,
+        )
+      }
+    }
     const themeId = parsed.themeId && KNOWN_THEMES.has(parsed.themeId) ? parsed.themeId : undefined
     const meta = resolveMeta(parsed, args)
     // Only metadata that was actually supplied (spec header or arg) is sent, so a
     // rounds-only update leaves visibility/description/etc. as-is (updateGame keeps
     // omitted fields). An explicit empty value clears the field.
     const input = gameInputSchema.safeParse({
-      pluginId: 'custom',
+      pluginId: stored.pluginId,
       themeId,
       ...(meta.visibility ? { visibility: meta.visibility } : {}),
       ...(meta.description !== undefined ? { description: meta.description } : {}),
       ...(meta.forkable !== undefined ? { forkable: meta.forkable } : {}),
       ...(meta.coverImage !== undefined ? { coverImage: meta.coverImage } : {}),
       ...(meta.tags !== undefined ? { tags: meta.tags } : {}),
-      config: { title: rawTitle.slice(0, 120), rounds, ...(parsed.decks ? { decks: parsed.decks } : {}) },
+      config: {
+        title: rawTitle.slice(0, 120),
+        ...carryStored(stored.config, rounds, parsed.decks),
+      },
     })
     if (!input.success) {
-      return text(`Could not update: ${input.error.issues.map((i) => i.message).join('; ')}`, true)
+      return text(`Could not update: ${issueLines(input.error.issues, rounds).join('; ')}`, true)
     }
     const ok = await updateGame(gameId, userId, input.data)
-    if (!ok) return text('No game with that id is owned by this account, so nothing was updated.', true)
+    if (!ok) return text(notOwned, true)
     return text(
       JSON.stringify(
         {
@@ -552,6 +703,7 @@ async function callTool(name: string, args: Record<string, unknown>, userId: str
           gameUrl: `${BASE}/g/${gameId}`,
           roundsSaved: rounds.length,
           droppedRounds: allRounds.length - rounds.length,
+          warnings: parsed.warnings,
           message: 'Updated. Open the link to review and host it.',
         },
         null,
@@ -575,11 +727,35 @@ async function callTool(name: string, args: Record<string, unknown>, userId: str
     if (Object.keys(fields).length === 0) {
       return text('Nothing to change. Pass at least one of: description, visibility, remixable, coverImage, tags, theme.', true)
     }
-    const ok = await patchGameMeta(gameId, userId, fields)
-    if (!ok) return text('No game with that id is owned by this account, so nothing was changed.', true)
+    // The same caps the REST save enforces (cover <= 2000 chars, tags <= 24 each), so
+    // a multi-MB data: cover can't land in every listing through this path.
+    const checked = gameInputSchema
+      .pick({
+        visibility: true,
+        forkable: true,
+        description: true,
+        coverImage: true,
+        tags: true,
+        themeId: true,
+      })
+      .safeParse(fields)
+    if (!checked.success)
+      return text(
+        `Could not change the settings: ${issueLines(checked.error.issues).join('; ')}`,
+        true,
+      )
+    const ok = await patchGameMeta(gameId, userId, checked.data)
+    if (!ok)
+      return text('No game with that id is owned by this account, so nothing was changed.', true)
     return text(
       JSON.stringify(
-        { updated: true, gameId, changed: Object.keys(fields), openUrl: `${BASE}/editor/g/${gameId}`, gameUrl: `${BASE}/g/${gameId}` },
+        {
+          updated: true,
+          gameId,
+          changed: Object.keys(fields),
+          openUrl: `${BASE}/editor/g/${gameId}`,
+          gameUrl: `${BASE}/g/${gameId}`,
+        },
         null,
         2,
       ),
@@ -614,9 +790,21 @@ async function callTool(name: string, args: Record<string, unknown>, userId: str
     if (!sheet.columns.length || !sheet.rows.length) {
       return text(`Could not parse a header + rows from the CSV. ${sheet.errors.slice(0, 3).join(' ')}`, true)
     }
+    const deckId = typeof args.deckId === 'string' ? args.deckId.trim() : ''
+    if (name === 'update_deck' && !deckId)
+      return text('Provide the deckId to update (from list_my_decks).', true)
+    let deckName = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : ''
+    if (!deckName && name === 'update_deck') {
+      // updateDeck always writes the name, so an update without one re-sends the stored name.
+      const existing = await getDeck(deckId, userId)
+      if (!existing || existing.ownerId !== userId) {
+        return text('No deck with that id is owned by this account, so nothing was updated.', true)
+      }
+      deckName = existing.name
+    }
     const vis = normVisibility(args.visibility)
     const deckInput = deckInputSchema.safeParse({
-      name: typeof args.name === 'string' && args.name.trim() ? args.name.trim() : 'Untitled deck',
+      name: deckName || 'Untitled deck',
       ...(typeof args.description === 'string' ? { description: args.description } : {}),
       ...(typeof args.kind === 'string' ? { kind: args.kind } : {}),
       ...(vis ? { visibility: vis } : {}),
@@ -625,7 +813,10 @@ async function callTool(name: string, args: Record<string, unknown>, userId: str
       rows: sheet.rows,
     })
     if (!deckInput.success) {
-      return text(`Could not save the deck: ${deckInput.error.issues.map((i) => i.message).join('; ')}`, true)
+      return text(
+        `Could not save the deck: ${issueLines(deckInput.error.issues).join('; ')}`,
+        true,
+      )
     }
     if (name === 'save_deck') {
       const { id } = await createDeck(deckInput.data, userId)
@@ -644,11 +835,16 @@ async function callTool(name: string, args: Record<string, unknown>, userId: str
         ),
       )
     }
-    const deckId = typeof args.deckId === 'string' ? args.deckId.trim() : ''
-    if (!deckId) return text('Provide the deckId to update (from list_my_decks).', true)
     const ok = await updateDeck(deckId, userId, deckInput.data)
-    if (!ok) return text('No deck with that id is owned by this account, so nothing was updated.', true)
-    return text(JSON.stringify({ updated: true, deckId, rows: sheet.rows.length, deckUrl: `${BASE}/decks/${deckId}/edit` }, null, 2))
+    if (!ok)
+      return text('No deck with that id is owned by this account, so nothing was updated.', true)
+    return text(
+      JSON.stringify(
+        { updated: true, deckId, rows: sheet.rows.length, deckUrl: `${BASE}/decks/${deckId}/edit` },
+        null,
+        2,
+      ),
+    )
   }
   if (name === 'remix_game') {
     if (!writeAllowed(userId)) return text('Too many saves in a short time. Wait a minute and try again.', true)

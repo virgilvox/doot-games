@@ -3,10 +3,17 @@
  * players type an answer per category. An answer scores 1 only if it is VALID
  * (starts with the letter) AND UNIQUE (no other player gave the same answer in that
  * category) - the Scattergories rule that rewards thinking differently. Uniqueness
- * uses the shared `normalizeAnswer` fold, so "Cat"/"cat"/"a cat" collide. Pure +
- * deterministic; the block's aggregate/reveal call this.
+ * uses the shared `compactKey` fold (accents, case, article, punctuation, spaces), so
+ * "Cat"/"cat"/"a cat" collide and so do "Café"/"cafe". Pure + deterministic; the
+ * block's aggregate/reveal call this.
  */
-import { normalizeAnswer } from '../text-match'
+import { compactKey, foldDiacritics, matchKey } from '../text-match'
+
+/** The identity two answers in a category share when they are "the same answer".
+ *  The phone reveal uses it too, to find its own answer in the breakdown. Pure. */
+export function categoryKey(answer: string): string {
+  return compactKey(answer)
+}
 
 export interface CategoriesContent {
   prompt: string
@@ -20,11 +27,11 @@ export interface CategoriesInput {
 }
 
 /** Whether `answer` is a valid play for `letter`: non-empty and, ignoring a leading
- *  article + case (the same fold uniqueness uses), starting with the letter. So
- *  "The Otter" counts for O, and "a Apple" counts for A. Pure. */
+ *  article, case and accents (the same fold uniqueness uses), starting with the
+ *  letter. So "The Otter" counts for O, "a Apple" for A, and "Éclair" for E. Pure. */
 export function startsWithLetter(answer: string, letter: string): boolean {
-  const norm = normalizeAnswer(answer)
-  const l = letter.trim().toLowerCase()
+  const norm = matchKey(answer)
+  const l = foldDiacritics(letter.trim()).toLowerCase()
   return !!norm && !!l && norm.startsWith(l)
 }
 
@@ -51,7 +58,7 @@ export function scoreCategories(
     const rows = [...inputs.entries()].map(([pid, input]) => {
       const text = (input?.answers?.[cat.id] ?? '').trim()
       const valid = startsWithLetter(text, content.letter)
-      return { pid, text, valid, key: valid ? normalizeAnswer(text) : '' }
+      return { pid, text, valid, key: valid ? categoryKey(text) : '' }
     })
     // Count valid answers by their normalized key, for the uniqueness test.
     const counts = new Map<string, number>()

@@ -112,7 +112,7 @@ export const rateBlock = defineBlock<RateContent, RateInput>({
   // Start empty (the strip shows "-") and require every category to be rated, so
   // an untouched submit does not silently cast the lowest score and skew averages.
   emptyInput: () => ({ ratings: {} }),
-  isComplete: (c, input) => c.categories.every((cat) => typeof input.ratings[cat.id] === 'number'),
+  isComplete: (c, input) => c.categories.every((cat) => Number.isFinite(input.ratings[cat.id])),
   PlayerInput: RatePlayer,
   HostDisplay: RateHost,
   PlayerReveal: RateReveal,
@@ -124,7 +124,7 @@ export const rateBlock = defineBlock<RateContent, RateInput>({
       let count = 0
       for (const input of ctx.inputs.values()) {
         const v = (input as RateInput | null)?.ratings?.[cat.id]
-        if (typeof v === 'number') {
+        if (typeof v === 'number' && Number.isFinite(v)) {
           sum += v
           count++
         }
@@ -152,7 +152,7 @@ export const rateBlock = defineBlock<RateContent, RateInput>({
         let n = 0
         for (const input of inputs.values()) {
           const v = input?.ratings?.[cat.id]
-          if (typeof v === 'number') {
+          if (typeof v === 'number' && Number.isFinite(v)) {
             sum += v
             n++
           }
@@ -200,7 +200,7 @@ export const rateBlock = defineBlock<RateContent, RateInput>({
             let n = 0
             for (const input of inputs.values()) {
               const v = input?.ratings?.[cat.id]
-              if (typeof v === 'number') {
+              if (typeof v === 'number' && Number.isFinite(v)) {
                 sum += v
                 n++
               }

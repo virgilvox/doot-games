@@ -59,6 +59,9 @@ export const guessContentSchema = z.object({
     .default('')
     .describe('Optional picture shown on the big screen at the reveal, in place of the question picture (e.g. the answer in context).'),
 })
+  // An index past the last option is an answer nobody can pick. -1 (the redacted
+  // key) still passes. Zod 4 keeps the object def, so SchemaForm still reads it.
+  .refine((c) => c.correct < c.options.length, { message: 'The correct answer must be one of the options.', path: ['correct'] })
 
 export type GuessContent = z.infer<typeof guessContentSchema>
 export interface GuessInput {

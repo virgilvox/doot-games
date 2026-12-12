@@ -43,7 +43,7 @@ function sendTarget() {
   const t = turn.value
   if (!t || !amPicker.value || t.phase !== 'pick' || !chosenTarget.value) return
   pickSent.value = true
-  room.publishExtra(`pick/${t.i}/${myId.value}`, { targetPid: chosenTarget.value })
+  room.publishExtra(`pick/${t.i}/${myId.value}`, { targetPid: chosenTarget.value, g: t.game ?? null })
 }
 
 // ── Target, phase mode: Truth or Share ───────────────────────────────────────
@@ -52,7 +52,7 @@ function chooseMode(mode: 'truth' | 'share') {
   const t = turn.value
   if (!t || !amTarget.value || t.phase !== 'mode') return
   modeSent.value = true
-  room.publishExtra(`mode/${t.i}/${myId.value}`, { mode })
+  room.publishExtra(`mode/${t.i}/${myId.value}`, { mode, g: t.game ?? null })
 }
 
 // ── Picker, phase prompt: pick a prompt for the chosen mode, or write your own ─
@@ -67,12 +67,12 @@ function sendPrompt() {
     const custom = customPrompt.value.trim()
     if (!custom) return
     promptSent.value = true
-    room.publishExtra(`pick/${t.i}/${myId.value}`, { customPrompt: custom })
+    room.publishExtra(`pick/${t.i}/${myId.value}`, { customPrompt: custom, g: t.game ?? null })
     return
   }
   if (chosenPrompt.value == null) return
   promptSent.value = true
-  room.publishExtra(`pick/${t.i}/${myId.value}`, { promptIndex: chosenPrompt.value })
+  room.publishExtra(`pick/${t.i}/${myId.value}`, { promptIndex: chosenPrompt.value, g: t.game ?? null })
 }
 
 // ── Target, phase respond: truth (text) or share (photo) ──────────────────────
@@ -144,19 +144,19 @@ function sendTruth() {
   const text = answer.value.trim()
   if (!text) return
   responseSent.value = true
-  room.publishExtra(`response/${t.i}/${myId.value}`, { text, passed: false })
+  room.publishExtra(`response/${t.i}/${myId.value}`, { text, passed: false, g: t.game ?? null })
 }
 function sendPhoto() {
   const t = turn.value
   if (!t || !amTarget.value || t.phase !== 'respond' || !photo.value) return
   responseSent.value = true
-  room.publishExtra(`photo/${t.i}/${myId.value}`, { media: photo.value })
+  room.publishExtra(`photo/${t.i}/${myId.value}`, { media: photo.value, g: t.game ?? null })
 }
 function pass() {
   const t = turn.value
   if (!t || !amTarget.value || t.phase !== 'respond') return
   responseSent.value = true
-  room.publishExtra(`response/${t.i}/${myId.value}`, { text: '', passed: true })
+  room.publishExtra(`response/${t.i}/${myId.value}`, { text: '', passed: true, g: t.game ?? null })
 }
 
 // ── Everyone else, phase react ───────────────────────────────────────────────
@@ -165,7 +165,7 @@ function react(kind: ReactionKind) {
   const t = turn.value
   if (!t || t.phase !== 'react' || amTarget.value) return
   myReaction.value = kind
-  room.publishExtra(`react/${t.i}/${myId.value}`, { kind })
+  room.publishExtra(`react/${t.i}/${myId.value}`, { kind, g: t.game ?? null })
 }
 
 watch(

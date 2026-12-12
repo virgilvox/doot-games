@@ -106,13 +106,18 @@ check('inline' in (ownerDeck ?? {}), 'owner: pool reference resolved to inline')
 const ownerTruth = ownerDeck?.inline?.rows?.[0]?.truth
 check(ownerTruth === 'murder', `owner: answer (truth) present in resolved pool deck (${ownerTruth})`)
 
-// 5. NON-OWNER play read: pool ref inlined, truth column NULL, question kept.
+// 5. NON-OWNER host read (?for=play): pool ref inlined WITH the truth, since whoever
+//    hosts has to grade the room (the relay still withholds it until each reveal).
 const otherView = await api(`/api/games/${gameId}?for=play`, { cookie: other })
 const otherDeck = otherView.json.config?.decks?.pool
-check('inline' in (otherDeck ?? {}), 'non-owner: pool reference resolved to inline')
+check('inline' in (otherDeck ?? {}), 'non-owner host: pool reference resolved to inline')
 const otherRow = otherDeck?.inline?.rows?.[0] ?? {}
-check(otherRow.truth === null, `non-owner: answer column (truth) withheld (null), got ${JSON.stringify(otherRow.truth)}`)
-check(otherRow.question === 'A group of crows is a ___', 'non-owner: non-answer column (question) still present')
+check(otherRow.truth === 'murder', `non-owner host: truth present to grade with, got ${JSON.stringify(otherRow.truth)}`)
+check(otherRow.question === 'A group of crows is a ___', 'non-owner host: question column present')
+
+// 5b. NON-OWNER browse read (no ?for=play): the truth is nowhere in the payload.
+const browse = await api(`/api/games/${gameId}`, { cookie: other })
+check(!JSON.stringify(browse.json.config ?? {}).includes('murder'), 'non-owner browse: truth not in the payload')
 
 console.log(`\n=== RESULT ===\ntyped pool deck remix + answer withholding: ${failed ? 'FAIL' : 'PASS'}`)
 process.exit(failed ? 1 : 0)

@@ -8,6 +8,7 @@ import type { RoundState } from '@doot-games/engine'
 import { injectDootRoom } from '@doot-games/engine/vue'
 import { Icon, RobotRapper, cancelSpeech, speakLines } from '@doot-games/ui'
 import { computed, onUnmounted, ref } from 'vue'
+import { winnersOf } from '../scoring'
 import type { VoteContent, VoteInput, VoteRevealSummary } from './block'
 
 const props = defineProps<{
@@ -63,8 +64,9 @@ interface Row {
 }
 const rows = computed<Row[]>(() => {
   if (revealed.value && summary.value) {
-    const win = summary.value.winnerId
-    return summary.value.tallies.map((t) => ({ ...t, winner: t.id === win }))
+    // A tie crowns every option level on the top count (they scored the same).
+    const win = new Set(winnersOf(summary.value))
+    return summary.value.tallies.map((t) => ({ ...t, winner: win.has(t.id) }))
   }
   const base = props.content.options.map((o) => ({
     id: o.id,
@@ -77,6 +79,7 @@ const rows = computed<Row[]>(() => {
   return showDistribution.value ? base.sort((a, b) => b.votes - a.votes) : base
 })
 const total = computed(() => rows.value.reduce((n, r) => n + r.votes, 0) || 1)
+const tied = computed(() => rows.value.filter((r) => r.winner).length > 1)
 
 // A big room of long answers (6+ mad-libs stories) is a wall of text in one
 // column: go two-up with tighter type so the whole gallery fits the big screen,
@@ -149,7 +152,7 @@ onUnmounted(() => cancelSpeech())
         <li v-for="r in rows" :key="r.id" class="row" :class="{ winner: r.winner, performing: r.id === currentId }">
           <span v-if="showDistribution" class="fill" :style="{ width: `${(r.votes / total) * 100}%` }" aria-hidden="true" />
           <span class="text">
-            <span v-if="r.winner" class="crown" aria-label="winner"><Icon name="crown" :size="18" /></span>{{ r.text }}
+            <span v-if="r.winner" class="crown"><Icon name="crown" :size="18" /><span class="sr-only">{{ tied ? 'Tied for the win:' : 'Winner:' }}</span></span>{{ r.text }}
           </span>
           <span class="meta">
             <span v-if="revealed && r.author" class="author">{{ r.author }}</span>

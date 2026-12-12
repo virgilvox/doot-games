@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type CategoriesContent, type CategoriesInput, scoreCategories, startsWithLetter } from './logic'
+import { type CategoriesContent, type CategoriesInput, categoryKey, scoreCategories, startsWithLetter } from './logic'
 
 const content: CategoriesContent = {
   prompt: 'Categories',
@@ -68,5 +68,24 @@ describe('scoreCategories', () => {
     const { scores, breakdown } = scoreCategories(content, inputs)
     expect(scores.get('A')).toBe(1) // Cobra only
     expect(breakdown.find((b) => b.id === 'food')!.entries).toHaveLength(0)
+  })
+})
+
+describe('categories folds accents', () => {
+  it('accepts an accented first letter for its plain letter', () => {
+    expect(startsWithLetter('Éclair', 'E')).toBe(true)
+    expect(startsWithLetter('Ölüdeniz', 'O')).toBe(true)
+  })
+  it('treats "Café" and "cafe" (and "ice-cream" / "ice cream") as the same answer', () => {
+    const c: CategoriesContent = { ...content, letter: 'C', categories: [{ id: 'food', label: 'A food' }] }
+    const r = scoreCategories(
+      c,
+      new Map<string, CategoriesInput>([
+        ['A', { answers: { food: 'Café' } }],
+        ['B', { answers: { food: 'cafe' } }],
+      ]),
+    )
+    expect(r.scores.size).toBe(0) // a duplicate, so neither scores
+    expect(categoryKey('ice-cream')).toBe(categoryKey('Ice Cream'))
   })
 })

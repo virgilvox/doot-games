@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
+  aggregateMultiplier,
   closenessToHalf,
   liarPoints,
   pityPoints,
+  revealMultiplier,
   roundMultiplier,
   speedDecay,
   splitPoints,
   sweepBonus,
+  topVoted,
   truthFinderPoints,
   voteSharePoints,
+  winnersOf,
 } from './scoring'
 
 describe('voteSharePoints', () => {
@@ -25,6 +29,36 @@ describe('roundMultiplier', () => {
     expect(roundMultiplier(0, 3)).toBe(1)
     expect(roundMultiplier(2, 3)).toBe(2)
     expect(roundMultiplier(0, 1)).toBe(1) // a single-round game is never doubled
+  })
+})
+
+describe('aggregateMultiplier / revealMultiplier', () => {
+  it('counts against the whole game, not the rounds scored so far', () => {
+    // Running standings after round 2 of 3: round 2 is NOT the final round.
+    expect(aggregateMultiplier(1, { rounds: [0, 1], totalRounds: 3 })).toBe(1)
+    expect(aggregateMultiplier(2, { rounds: [0, 1, 2], totalRounds: 3 })).toBe(2)
+    // No total given: the rounds are the whole game (the old behavior).
+    expect(aggregateMultiplier(1, { rounds: [0, 1] })).toBe(2)
+  })
+  it('gives a reveal the same multiplier from its place in the game', () => {
+    expect(revealMultiplier({ blockRound: { position: 2, count: 3 } })).toBe(2)
+    expect(revealMultiplier({ blockRound: { position: 1, count: 3 } })).toBe(1)
+    expect(revealMultiplier({})).toBe(1) // preview: place unknown
+  })
+})
+
+describe('topVoted / winnersOf (tied winners)', () => {
+  it('crowns every option level on the top count, nobody at zero votes', () => {
+    expect(topVoted([{ id: 'o0', votes: 1 }, { id: 'o1', votes: 1 }, { id: 'o2', votes: 0 }])).toEqual(['o0', 'o1'])
+    expect(topVoted([{ id: 'o0', votes: 3 }, { id: 'o1', votes: 1 }])).toEqual(['o0'])
+    expect(topVoted([{ id: 'o0', votes: 0 }, { id: 'o1', votes: 0 }])).toEqual([])
+    expect(topVoted([])).toEqual([])
+  })
+  it('reads winners off a reveal, falling back to an older single winnerId', () => {
+    expect(winnersOf({ winnerId: 'o0', winnerIds: ['o0', 'o1'] })).toEqual(['o0', 'o1'])
+    expect(winnersOf({ winnerId: 'o2' })).toEqual(['o2'])
+    expect(winnersOf({ winnerId: null })).toEqual([])
+    expect(winnersOf(null)).toEqual([])
   })
 })
 

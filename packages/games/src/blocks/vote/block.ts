@@ -21,7 +21,7 @@ import {
 import { crowdBloc, crowdChoiceCounts } from '../../runtime/crowd'
 import { safetyEntries } from '../safety'
 import { scaleReadTimer } from '../timing'
-import { BASE_POINTS, pityPoints, roundMultiplier, sweepBonus, voteSharePoints } from '../scoring'
+import { BASE_POINTS, aggregateMultiplier, pityPoints, sweepBonus, topVoted, voteSharePoints } from '../scoring'
 import VoteHost from './VoteHost.vue'
 import VotePlayer from './VotePlayer.vue'
 import VoteReveal from './VoteReveal.vue'
@@ -72,7 +72,10 @@ export interface VoteAnswer {
 export interface VoteRevealSummary {
   prompt: string
   tallies: Array<{ id: string; text: string; votes: number; author: string }>
+  /** The first winner, kept for older readers; null at zero votes. Prefer `winnerIds`. */
   winnerId: string | null
+  /** Every option tied on the most votes (empty at zero votes). */
+  winnerIds: string[]
 }
 
 /**
@@ -200,7 +203,8 @@ export const voteBlock = defineBlock<VoteContent, VoteInput>({
       author: nameOf(authors[o.id] ?? ''),
     }))
     tallies.sort((a, b) => b.votes - a.votes)
-    return { prompt: ctx.content.prompt, tallies, winnerId: tallies[0]?.votes ? tallies[0].id : null }
+    const winnerIds = topVoted(tallies)
+    return { prompt: ctx.content.prompt, tallies, winnerId: winnerIds[0] ?? null, winnerIds }
   },
 
   aggregate: (ctx: BlockResultsContext<VoteContent, VoteInput>): ResultsFragment => {
@@ -222,7 +226,7 @@ export const voteBlock = defineBlock<VoteContent, VoteInput>({
       const inputs = ctx.inputsFor(round.index)
       const counts = tally(round.content.options, inputs, authors, ctx.audienceVotesFor?.(round.index))
       const total = [...counts.values()].reduce((a, b) => a + b, 0)
-      const mult = roundMultiplier(ri, ctx.rounds.length)
+      const mult = aggregateMultiplier(ri, ctx)
       for (const opt of round.content.options) {
         const pid = authors[opt.id]
         if (!pid) continue

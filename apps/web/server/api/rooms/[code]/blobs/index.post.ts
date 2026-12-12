@@ -40,6 +40,14 @@ export default defineEventHandler(async (event) => {
   // the cap regardless of what the client sends.
   const body = await readCappedBody(event, EPHEMERAL_MAX_BYTES)
   if (body.length === 0) throw createError({ statusCode: 400, statusMessage: 'Empty blob.' })
+  // A byte budget per IP on top of the request-count limit (see utils/byte-budget).
+  const ip = getRequestIP(event, { xForwardedFor: true }) || 'unknown'
+  if (blobBytesOverBudget(ip, body.length)) {
+    throw createError({
+      statusCode: 429,
+      statusMessage: 'Too much uploaded from this network. Try again in a few minutes.',
+    })
+  }
 
   const id = `${randomUUID()}.${ephemeralExt(contentType as EphemeralContentType)}`
   await putEphemeralObject(ephemeralObjectKey(code, id), contentType, body)

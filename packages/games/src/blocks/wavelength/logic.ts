@@ -35,6 +35,7 @@ export function scoreWavelength(
   const perGuesser = new Map<string, number>()
   let sumCloseness = 0
   for (const [pid, raw] of guesses) {
+    if (!Number.isFinite(raw)) continue // NaN is a number too; it would poison every total
     const value = Math.max(0, Math.min(100, raw))
     const closeness = ballparkCloseness(Math.abs(value - t), SCALE_HALF)
     const points = Math.round(BASE_POINTS * closeness)

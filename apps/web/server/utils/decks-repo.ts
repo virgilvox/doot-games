@@ -11,6 +11,7 @@
 import { DECK_KINDS, type DeckKind, z } from '@doot-games/sdk'
 import { and, desc, eq } from 'drizzle-orm'
 import { type Visibility, decks, useDb } from './db'
+import { clampVisibility } from './moderation'
 import { authorsFor } from './users'
 
 export { DECK_KINDS, type DeckKind }
@@ -129,7 +130,19 @@ export async function updateDeck(id: string, ownerId: string, input: DeckInput):
   }
   if (input.kind !== undefined) set.kind = input.kind
   if (input.game !== undefined) set.game = input.game.length ? input.game : null
-  if (input.visibility !== undefined) set.visibility = input.visibility
+  if (input.visibility !== undefined) {
+    // Held under an admin takedown cap, if any (see utils/moderation.ts).
+    const db0 = await useDb()
+    const rows = await db0
+      .select({ cap: decks.visibilityCap })
+      .from(decks)
+      .where(eq(decks.id, id))
+      .limit(1)
+    set.visibility = clampVisibility(
+      input.visibility,
+      (rows[0]?.cap as Visibility | null | undefined) ?? null,
+    )
+  }
   if (input.remixable !== undefined) set.remixable = input.remixable
   if (input.description !== undefined) set.description = input.description.length ? input.description : null
   const db = await useDb()

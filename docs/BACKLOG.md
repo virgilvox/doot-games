@@ -173,8 +173,9 @@ each group; `[size]` is a rough effort hint.
   origin + a typed postMessage bridge + manifest-by-URL with a SHA pin. Security-critical;
   designed in `docs/external-plugins.md`. `[large]`
 - [ ] **E17. Infra:** OAuth / magic-link (better-auth config); **Postgres** for
-  multi-instance scale (driver behind `useDb()`); **upload hardening** (presigned-POST
-  size policy + content-type enforcement).
+  multi-instance scale (driver behind `useDb()`). Upload hardening is done without
+  presigned POST: the presigned PUT signs content-type and content-length, expires in 5
+  minutes, and the server checks the 5 MB cap (2026-12-11; verify once against Spaces).
 
 ## F. Claude connector directory submission
 - [x] Hard gates done: **privacy policy** (`/privacy`), **terms of service** (`/terms`),

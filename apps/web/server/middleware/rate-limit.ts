@@ -1,8 +1,8 @@
 /**
  * Per-IP rate limiting for the mutating game/upload routes. better-auth limits
  * its own `/api/auth/*` endpoints; this covers the rest of the write surface
- * (save/update/delete/clone a game, presign an upload) so one client can't
- * hammer the store or the presigner. In-memory fixed window, fine for the
+ * (save/update/delete/clone a game or deck, save a playlist, presign an upload)
+ * so one client can't hammer the store or the presigner. In-memory fixed window, fine for the
  * single-instance deploy; a multi-instance setup would move this to a shared
  * store. Reads (GET) are never limited.
  */
@@ -43,6 +43,8 @@ export default defineEventHandler((event) => {
   const isEphemeral = path.startsWith('/api/rooms/') && path.includes('/blobs/')
   if (
     !path.startsWith('/api/games') &&
+    !path.startsWith('/api/decks') &&
+    !path.startsWith('/api/playlists') &&
     !path.startsWith('/api/uploads') &&
     !path.startsWith('/api/client-errors') &&
     !path.startsWith('/api/reports') &&

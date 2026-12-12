@@ -7,7 +7,7 @@
  * fun: the story drifts as it travels the room.
  */
 import { computed } from 'vue'
-import { type ChainlineInput, type ChainlineSecret, cleanLine } from './block'
+import { type ChainlineInput, type ChainlineSecret, typingLine } from './block'
 
 const props = defineProps<{ content: ChainlineSecret; modelValue: ChainlineInput; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: ChainlineInput] }>()
@@ -18,7 +18,7 @@ const step = computed(() => props.content?.step ?? 1)
 const total = computed(() => props.content?.total ?? 1)
 
 function onInput(e: Event) {
-  emit('update:modelValue', { text: cleanLine((e.target as HTMLTextAreaElement).value) })
+  emit('update:modelValue', { text: typingLine((e.target as HTMLTextAreaElement).value) })
 }
 </script>
 

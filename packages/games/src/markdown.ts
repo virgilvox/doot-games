@@ -9,7 +9,7 @@
  *   ## guess                     (a round; the heading is the block kind)
  *   prompt: Who painted this?
  *   image: https://...           (optional)
- *   timer: 20                    (seconds, or "none")
+ *   timer: 20                    (seconds, m:ss, or "none")
  *   - Leonardo da Vinci (correct)
  *   - Michelangelo
  *
@@ -29,6 +29,9 @@ import { parseSheet } from './runtime/sheet'
 // Re-export the pure spreadsheet parser so server code (which can't import the package
 // root — it pulls in `.vue` blocks) can reach it via this server-safe subpath.
 export { parseSheet } from './runtime/sheet'
+
+/** The title a spec gets when it has no `# Title` line. */
+export const DEFAULT_TITLE = 'Imported game'
 
 export interface ParsedGame {
   title: string
@@ -63,11 +66,100 @@ interface RawRound {
   binds?: string[]
 }
 
-function toTimer(v: string | undefined, fallback: number | null): number | null {
-  if (v == null || v === '') return fallback
-  if (/^(none|null|off|no)$/i.test(v.trim())) return null
-  const n = Number.parseInt(v, 10)
-  return Number.isFinite(n) && n >= 0 ? n : fallback
+/** Seconds from `20`, `20s`, `1:30` (m:ss), or `none`. Anything else warns and keeps
+ *  the default, rather than parseInt reading "1:30" as 1 second. */
+function toTimer(v: string | undefined, fallback: number | null, warnings: string[], field = 'timer'): number | null {
+  const s = (v ?? '').trim()
+  if (!s) return fallback
+  if (/^(none|null|off|no)$/i.test(s)) return null
+  const mss = s.match(/^(\d+):([0-5]\d)$/)
+  if (mss) return Number(mss[1]) * 60 + Number(mss[2])
+  const secs = s.match(/^(\d+)\s*(?:s|secs?|seconds?)?$/i)
+  if (secs) return Number(secs[1])
+  warnings.push(
+    `Could not read "${field}: ${s}" (use seconds like 30, m:ss like 1:30, or none); using ${fallback == null ? 'no timer' : `${fallback} seconds`}.`,
+  )
+  return fallback
+}
+
+/** A number from a field, with thousands separators allowed ("8,849"), or null. */
+function toNumber(v: string | undefined): number | null {
+  const s = (v ?? '').replace(/,/g, '').trim()
+  if (!s) return null
+  const n = Number(s)
+  return Number.isFinite(n) ? n : null
+}
+
+/** A positive whole number for a capped field (e.g. maxlength). Over the cap clamps
+ *  to it; unreadable keeps the default. Both warn. */
+function boundedInt(
+  v: string | undefined,
+  fallback: number,
+  max: number,
+  where: { field: string; kind: string },
+  warnings: string[],
+): number {
+  if (v == null || !v.trim()) return fallback
+  const n = toNumber(v)
+  if (n == null || n < 1) {
+    warnings.push(`Could not read "${where.field}: ${v.trim()}" on "## ${where.kind}" (use a whole number); using ${fallback}.`)
+    return fallback
+  }
+  const whole = Math.floor(n)
+  if (whole > max) {
+    warnings.push(`"${where.field}: ${whole}" on "## ${where.kind}" is over the limit of ${max}; using ${max}.`)
+    return max
+  }
+  return whole
+}
+
+/** Shorten text to a block schema's cap, with a warning naming what was cut. */
+function clampText(s: string, max: number, what: string, warnings: string[]): string {
+  if (s.length <= max) return s
+  warnings.push(`${what} "${s.slice(0, 30)}..." was shortened to ${max} characters.`)
+  return s.slice(0, max)
+}
+
+/** Top-level content fields a round fills from a deck via `bind:` (e.g. "correct",
+ *  "options" for `bind: options.0.label = ...`). */
+function boundFields(raw: RawRound): Set<string> {
+  const out = new Set<string>()
+  for (const b of raw.binds ?? []) {
+    const field = (b.split('=')[0] ?? '').trim().split('.')[0]
+    if (field) out.add(field)
+  }
+  return out
+}
+
+/**
+ * Options + answer index for guess/wager/buzzer. The index is taken on the final
+ * option list (blank items dropped first), and a missing, doubled, or lone answer
+ * warns instead of silently picking one. A deck that fills the answer (`pool:` or a
+ * bound `correct`/`options`) skips the checks it covers.
+ */
+function choiceContent(
+  raw: RawRound,
+  kind: string,
+  warnings: string[],
+): { options: Array<{ label: string }>; correct: number } {
+  const kept = raw.items.filter((i) => i.label)
+  const marked = kept.flatMap((it, i) => (it.flags.includes('correct') ? [i] : []))
+  const bound = boundFields(raw)
+  const fromPool = !!raw.props.pool
+  const labels = kept.map((i) => i.label)
+  if (labels.length < 2 && !fromPool && !bound.has('options')) {
+    warnings.push(`A "## ${kind}" round needs at least 2 "- option" lines; placeholder options were added.`)
+  }
+  const placeholders = ['Option A', 'Option B']
+  while (labels.length < 2) labels.push(placeholders[labels.length] ?? 'Option')
+  if (!fromPool && !bound.has('correct')) {
+    if (marked.length === 0) {
+      warnings.push(`No option in a "## ${kind}" round is marked "(correct)"; the first option is used as the answer.`)
+    } else if (marked.length > 1) {
+      warnings.push(`A "## ${kind}" round marks ${marked.length} options "(correct)" but only one can be right; the first one is used.`)
+    }
+  }
+  return { options: labels.map((label) => ({ label })), correct: marked[0] ?? 0 }
 }
 
 /** Parse a `safety: a | b | c` line into a list. Pipe-separated (not comma) so a
@@ -76,6 +168,9 @@ function pipeList(v: string | undefined): string[] {
   if (!v) return []
   return v.split('|').map((s) => s.trim()).filter(Boolean)
 }
+
+/** The `- item (flag)` marks the parser acts on. */
+const ITEM_FLAGS = new Set(['correct'])
 
 function slugId(label: string, index: number): string {
   const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 16)
@@ -146,8 +241,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
   const kind = raw.kind.replace(/[\s_-]+/g, '')
   switch (kind) {
     case 'guess': {
-      const options = (labels.length >= 2 ? labels : ['Option A', 'Option B']).map((label) => ({ label }))
-      const correctIdx = raw.items.findIndex((i) => i.flags.includes('correct'))
+      const { options, correct } = choiceContent(raw, 'guess', warnings)
       return [
         {
           block: 'guess',
@@ -156,9 +250,9 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
             prompt: p.prompt ?? 'Who is this?',
             image: p.image ?? '',
             audio: p.audio ?? '',
-            timer: toTimer(p.timer, 20),
+            timer: toTimer(p.timer, 20, warnings),
             options,
-            correct: correctIdx >= 0 ? correctIdx : 0,
+            correct,
           },
         },
       ]
@@ -166,8 +260,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
     case 'wager': {
       // High-stakes trivia: like guess, but each player bets a tier (the bet is a
       // play-time choice, so the author just sets the question + options).
-      const options = (labels.length >= 2 ? labels : ['Option A', 'Option B']).map((label) => ({ label }))
-      const correctIdx = raw.items.findIndex((i) => i.flags.includes('correct'))
+      const { options, correct } = choiceContent(raw, 'wager', warnings)
       return [
         {
           block: 'wager',
@@ -175,9 +268,9 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
             subject: p.subject ?? '',
             prompt: p.prompt ?? 'Bet on it: which is true?',
             image: p.image ?? '',
-            timer: toTimer(p.timer, 25),
+            timer: toTimer(p.timer, 25, warnings),
             options,
-            correct: correctIdx >= 0 ? correctIdx : 0,
+            correct,
           },
         },
       ]
@@ -200,7 +293,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
             audio: p.audio ?? '',
             answers: answers.length ? answers : ['Answer'],
             fuzzy: p.fuzzy != null ? isTruthy(p.fuzzy) : true,
-            timer: toTimer(p.timer, 30),
+            timer: toTimer(p.timer, 30, warnings),
           },
         },
       ]
@@ -210,15 +303,14 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
       // optional -> rank-scored). Reuses the block's parser so the two agree.
       // Scored at reveal; the board is the withheld answer key.
       const board = parseBoard((labels.length ? labels : ['Answer A:10', 'Answer B:5']).join('|'))
-      const gc = Number(p.guesses)
       return [
         {
           block: 'survey',
           content: {
             prompt: p.prompt ?? 'Name a popular answer.',
             answers: board,
-            guessCount: Number.isFinite(gc) && gc > 0 ? Math.min(8, gc) : 3,
-            timer: toTimer(p.timer, 45),
+            guessCount: boundedInt(p.guesses, 3, 8, { field: 'guesses', kind: 'survey' }, warnings),
+            timer: toTimer(p.timer, 45, warnings),
           },
         },
       ]
@@ -231,21 +323,27 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
       return [
         {
           block: 'categories',
-          content: { prompt: p.prompt ?? 'Categories', letter, categories: cats, timer: toTimer(p.timer, 120) },
+          content: { prompt: p.prompt ?? 'Categories', letter, categories: cats, timer: toTimer(p.timer, 120, warnings) },
         },
       ]
     }
     case 'spectrum': {
       // A dial between two poles (`left:` / `right:`); the room places the subject
-      // and scores by closeness to the consensus. No items.
+      // and scores by closeness to the consensus. No items. A pole can't be blank.
+      const pole = (v: string | undefined, key: string, fallback: string): string => {
+        if (v == null) return fallback
+        if (v.trim()) return v.trim()
+        warnings.push(`"${key}:" on "## spectrum" is empty; using "${fallback}".`)
+        return fallback
+      }
       return [
         {
           block: 'spectrum',
           content: {
             prompt: p.prompt ?? 'Where does it land?',
-            leftLabel: p.left ?? 'Disagree',
-            rightLabel: p.right ?? 'Agree',
-            timer: toTimer(p.timer, 30),
+            leftLabel: pole(p.left, 'left', 'Disagree'),
+            rightLabel: pole(p.right, 'right', 'Agree'),
+            timer: toTimer(p.timer, 30, warnings),
           },
         },
       ]
@@ -255,7 +353,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
       return [
         {
           block: 'poll',
-          content: { prompt: p.prompt ?? 'What do you think?', image: p.image ?? '', timer: toTimer(p.timer, null), options },
+          content: { prompt: p.prompt ?? 'What do you think?', image: p.image ?? '', timer: toTimer(p.timer, null, warnings), options },
         },
       ]
     }
@@ -267,7 +365,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
       return [
         {
           block: 'rank',
-          content: { prompt: p.prompt ?? 'Rank these', image: p.image ?? '', timer: toTimer(p.timer, null), items },
+          content: { prompt: p.prompt ?? 'Rank these', image: p.image ?? '', timer: toTimer(p.timer, null, warnings), items },
         },
       ]
     }
@@ -279,13 +377,16 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
       if (itemLabels.length > 24) warnings.push(`A tier round takes at most 24 items; using the first 24 of ${itemLabels.length}.`)
       const items = itemLabels.slice(0, 24).map(splitItemImage).map((it, i) => ({
         id: slugId(it.label, i),
-        label: it.label,
+        label: clampText(it.label, 60, 'A tier item', warnings),
         image: it.image,
       }))
       const tierLabels = pipeList(p.tiers)
       const tiers =
         tierLabels.length >= 2
-          ? tierLabels.slice(0, 8).map((label, i) => ({ label, color: DEFAULT_TIERS[i % DEFAULT_TIERS.length]!.color }))
+          ? tierLabels.slice(0, 8).map((label, i) => ({
+              label: clampText(label, 18, 'A tier band label', warnings),
+              color: DEFAULT_TIERS[i % DEFAULT_TIERS.length]!.color,
+            }))
           : DEFAULT_TIERS.map((t) => ({ ...t }))
       return [
         {
@@ -293,7 +394,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
           content: {
             prompt: p.prompt ?? 'Tier these',
             image: p.image ?? '',
-            timer: toTimer(p.timer, null),
+            timer: toTimer(p.timer, null, warnings),
             tiers,
             items,
             scored: isTruthy(p.scored),
@@ -317,7 +418,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
         content: {
           prompt: p.prompt ?? 'Draw the prompt!',
           image: p.image ?? '',
-          timer: toTimer(p.timer, 60),
+          timer: toTimer(p.timer, 60, warnings),
           aspect: asp,
           liveGallery: !wantsVote,
         },
@@ -331,7 +432,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
             prompt: p.voteprompt ?? 'Which drawing wins?',
             options: [],
             aspect: asp,
-            timer: toTimer(p.votetimer, 30),
+            timer: toTimer(p.votetimer, 30, warnings, 'votetimer'),
             hideUntilReveal: true,
           },
         },
@@ -347,7 +448,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
             subject: p.subject ?? '',
             prompt: p.prompt ?? 'Rate this',
             image: p.image ?? '',
-            timer: toTimer(p.timer, null),
+            timer: toTimer(p.timer, null, warnings),
             categories,
             scale: parseScale(p.scale),
           },
@@ -355,15 +456,14 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
       ]
     }
     case 'hivemind': {
-      const ml = Number(p.maxlength)
       return [
         {
           block: 'hivemind',
           content: {
             prompt: p.prompt ?? 'Name something everyone would say.',
             placeholder: p.placeholder ?? '',
-            maxLength: Number.isFinite(ml) && ml > 0 ? ml : 40,
-            timer: toTimer(p.timer, 30),
+            maxLength: boundedInt(p.maxlength, 40, 120, { field: 'maxlength', kind: 'hivemind' }, warnings),
+            timer: toTimer(p.timer, 30, warnings),
           },
         },
       ]
@@ -372,12 +472,22 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
       return [
         {
           block: 'mostlikely',
-          content: { prompt: p.prompt ?? 'Most likely to...', timer: toTimer(p.timer, 20) },
+          content: { prompt: p.prompt ?? 'Most likely to...', timer: toTimer(p.timer, 20, warnings) },
         },
       ]
     }
     case 'ballpark': {
-      const answer = Number(p.answer)
+      // The answer key: "8,849" reads as 8849 (as a deck cell does). A missing or
+      // unreadable answer warns rather than saving 0 as the truth.
+      const answer = toNumber(p.answer)
+      const filled = !!p.pool || boundFields(raw).has('answer')
+      if (answer == null && !filled) {
+        warnings.push(
+          p.answer?.trim()
+            ? `Could not read "answer: ${p.answer.trim()}" on "## ballpark" as a number; using 0.`
+            : 'A "## ballpark" round needs "answer:" (the true number); using 0.',
+        )
+      }
       return [
         {
           block: 'ballpark',
@@ -386,16 +496,15 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
             prompt: p.prompt ?? 'How many?',
             image: p.image ?? '',
             unit: p.unit ?? '',
-            answer: Number.isFinite(answer) ? answer : 0,
-            timer: toTimer(p.timer, 30),
+            answer: answer ?? 0,
+            timer: toTimer(p.timer, 30, warnings),
           },
         },
       ]
     }
     case 'buzzer': {
-      const options = (labels.length >= 2 ? labels : ['Option A', 'Option B']).map((label) => ({ label }))
-      const correctIdx = raw.items.findIndex((i) => i.flags.includes('correct'))
-      const pts = Number(p.points)
+      const { options, correct } = choiceContent(raw, 'buzzer', warnings)
+      const pts = toNumber(p.points)
       return [
         {
           block: 'buzzer',
@@ -403,10 +512,10 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
             subject: p.subject ?? '',
             prompt: p.prompt ?? 'What, you didn\'t know that?',
             image: p.image ?? '',
-            timer: toTimer(p.timer, 20),
+            timer: toTimer(p.timer, 20, warnings),
             options,
-            correct: correctIdx >= 0 ? correctIdx : 0,
-            points: Number.isFinite(pts) && pts > 0 ? pts : 100,
+            correct,
+            points: pts != null && pts >= 1 ? Math.floor(pts) : 100,
           },
         },
       ]
@@ -416,24 +525,24 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
     // free-text answer, then either the room votes for the best (Write & Vote) or,
     // with `truth:` set, players hunt the real answer among the lies (Lie Detector).
     case 'quip': {
-      const ml = Number(p.maxlength)
       const make: RoundInstance = {
         block: 'quip',
         content: {
           prompt: p.prompt ?? 'Write your funniest answer.',
           image: p.image ?? '',
           placeholder: p.placeholder ?? '',
-          maxLength: Number.isFinite(ml) && ml > 0 ? ml : 80,
-          timer: toTimer(p.timer, 60),
+          maxLength: boundedInt(p.maxlength, 80, 280, { field: 'maxlength', kind: 'quip' }, warnings),
+          timer: toTimer(p.timer, 60, warnings),
           safetyAnswers: pipeList(p.safety),
         },
       }
+      const voteTimer = toTimer(p.votetimer, 30, warnings, 'votetimer')
       if (p.truth != null && p.truth.trim()) {
         return [
           make,
           {
             block: 'fibvote',
-            content: { prompt: p.prompt ?? 'Which one is TRUE?', truth: p.truth.trim(), options: [], timer: toTimer(p.votetimer, 30), hideUntilReveal: true },
+            content: { prompt: p.prompt ?? 'Which one is TRUE?', truth: p.truth.trim(), options: [], timer: voteTimer, hideUntilReveal: true },
           },
         ]
       }
@@ -441,7 +550,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
         make,
         {
           block: 'vote',
-          content: { prompt: p.voteprompt ?? 'Which answer wins?', options: [], mode: 'field', timer: toTimer(p.votetimer, 30) },
+          content: { prompt: p.voteprompt ?? 'Which answer wins?', options: [], mode: 'field', timer: voteTimer },
         },
       ]
     }
@@ -459,8 +568,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
       }
       const uniqueIds = [...new Set(ids.length ? ids : ['noun', 'place'])]
       const blanks = uniqueIds.map((id) => ({ id, label: hints.get(id) ?? prettify(id) }))
-      const mlf = Number(p.maxlength)
-      const maxLength = Number.isFinite(mlf) && mlf > 0 ? Math.min(mlf, 60) : 30
+      const maxLength = boundedInt(p.maxlength, 30, 60, { field: 'maxlength', kind: 'fill' }, warnings)
       const isSplit = isTruthy(p.split) || (p.mode ?? '').trim().toLowerCase() === 'split'
       const fill: RoundInstance = {
         block: 'fill',
@@ -470,7 +578,7 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
           template,
           blanks,
           maxLength,
-          timer: toTimer(p.timer, 75),
+          timer: toTimer(p.timer, 75, warnings),
           showTemplate: isSplit,
           safetyAnswers: pipeList(p.safety),
         },
@@ -478,12 +586,12 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
       if (isSplit) {
         return [
           fill,
-          { block: 'split', content: { prompt: p.voteprompt ?? 'Would you? Vote yes or no on each', scenarios: [], timer: toTimer(p.votetimer, 40) } },
+          { block: 'split', content: { prompt: p.voteprompt ?? 'Would you? Vote yes or no on each', scenarios: [], timer: toTimer(p.votetimer, 40, warnings, 'votetimer') } },
         ]
       }
       return [
         fill,
-        { block: 'vote', content: { prompt: p.voteprompt ?? 'Funniest story wins', options: [], mode: 'field', timer: toTimer(p.votetimer, 30) } },
+        { block: 'vote', content: { prompt: p.voteprompt ?? 'Funniest story wins', options: [], mode: 'field', timer: toTimer(p.votetimer, 30, warnings, 'votetimer') } },
       ]
     }
     // `## faker` is the hidden-imposter game (faker -> accuse): everyone but one
@@ -497,12 +605,12 @@ function buildRound(raw: RawRound, warnings: string[]): RoundInstance[] {
             category: p.category ?? 'Animals',
             word: p.word ?? 'Elephant',
             prompt: p.prompt ?? 'Give a one-word clue that proves you know the word, without giving it away.',
-            timer: toTimer(p.timer, 45),
+            timer: toTimer(p.timer, 45, warnings),
           },
         },
         {
           block: 'accuse',
-          content: { prompt: p.voteprompt ?? 'Who is the faker?', category: '', clues: [], timer: toTimer(p.votetimer, 45) },
+          content: { prompt: p.voteprompt ?? 'Who is the faker?', category: '', clues: [], timer: toTimer(p.votetimer, 45, warnings, 'votetimer') },
         },
       ]
     }
@@ -578,7 +686,7 @@ function parseVisibility(v: string): ParsedGame['visibility'] {
 
 export function parseMarkdownGame(md: string): ParsedGame {
   const lines = md.replace(/\r\n/g, '\n').split('\n')
-  let title = 'Imported game'
+  let title = DEFAULT_TITLE
   let themeId: string | undefined
   let description: string | undefined
   let visibility: ParsedGame['visibility']
@@ -602,15 +710,23 @@ export function parseMarkdownGame(md: string): ParsedGame {
     cur = null
   }
 
-  for (const raw of lines) {
-    const t = raw.trim()
+  for (const line of lines) {
+    const t = line.trim()
     if (!t) continue
     if (t.startsWith('## ')) {
       flush()
       const head = t.slice(3).trim()
       // `## deck <id>` starts a content deck; its following raw lines are its CSV/TSV.
-      const deck = head.match(/^deck\s+(.+)$/i)
+      // A bare `## deck` is still a deck (buildDeck warns about the missing id).
+      const deck = head.match(/^deck(?:\s+(.*))?$/i)
       cur = deck ? { kind: 'deck', id: (deck[1] ?? '').trim(), props: {}, items: [], raw: [] } : { kind: head.toLowerCase(), props: {}, items: [] }
+      continue
+    }
+    // Inside a `## deck` block every line up to the next `## ` heading is a data row,
+    // even one starting with "# ". Leading tabs are kept so an empty first TSV cell
+    // keeps its column; only trailing CR/spaces go (a trailing tab is a cell).
+    if (cur?.kind === 'deck') {
+      ;(cur.raw ??= []).push(line.replace(/[ \r]+$/, ''))
       continue
     }
     if (t.startsWith('# ')) {
@@ -618,18 +734,16 @@ export function parseMarkdownGame(md: string): ParsedGame {
       title = t.slice(2).trim() || title
       continue
     }
-    // Inside a `## deck` block, every non-heading line is a raw CSV/TSV row.
-    if (cur?.kind === 'deck') {
-      cur.raw!.push(t)
-      continue
-    }
     const item = t.match(/^[-*]\s+(.+)$/)
     if (item && cur) {
       let label = (item[1] ?? '').trim()
       const flags: string[] = []
-      const flag = label.match(/\(([^)]*)\)\s*$/)
-      if (flag) {
-        flags.push(...(flag[1] ?? '').split(',').map((s) => s.trim().toLowerCase()))
+      // Only a trailing "(correct)" style mark is a flag. Any other parenthetical is
+      // part of the label: "Leonardo da Vinci (1452)", "(none of the above)".
+      const flag = label.match(/\(([^()]*)\)\s*$/)
+      const marks = (flag?.[1] ?? '').split(',').map((s) => s.trim().toLowerCase())
+      if (flag && marks.every((m) => ITEM_FLAGS.has(m))) {
+        flags.push(...marks)
         label = label.slice(0, flag.index ?? label.length).trim()
       }
       cur.items.push({ label, flags })

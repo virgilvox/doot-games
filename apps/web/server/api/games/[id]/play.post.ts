@@ -13,6 +13,7 @@ import { recordPlay } from '../../../utils/admin-repo'
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')
   if (!id) throw createError({ statusCode: 400, statusMessage: 'Missing game id.' })
-  await recordPlay(id)
+  const user = await optionalUser(event)
+  await recordPlay(id, user?.id ?? null)
   return { ok: true }
 })

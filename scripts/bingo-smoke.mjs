@@ -127,7 +127,9 @@ async function run() {
     await noOverflow(host, 'host 1440px')
 
     step('End the game -> results')
-    await host.click('button:has-text("End game")')
+    // The game's own End game (it publishes results), not the shell header's, which
+    // asks for confirmation and starts a fresh room.
+    await host.locator('button:has-text("End game")').last().click()
     await host.waitForSelector('.results, .results-wrap', { timeout: 60000 })
     ok('host reached final results')
 

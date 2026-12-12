@@ -61,6 +61,18 @@ export class ResetThrottle {
     private readonly maxPerHour = 5,
   ) {}
 
+  /** Whether a send to `email` would be allowed right now, without recording one. */
+  wouldAllow(email: string, now = Date.now()): boolean {
+    const recent = (this.sent.get(email.trim().toLowerCase()) ?? []).filter(
+      (t) => now - t < 3_600_000,
+    )
+    const last = recent[recent.length - 1]
+    return !(
+      (last !== undefined && now - last < this.cooldownMs) ||
+      recent.length >= this.maxPerHour
+    )
+  }
+
   /** Record and allow a send to `email` at `now`, or return false to skip it. */
   allow(email: string, now = Date.now()): boolean {
     const key = email.trim().toLowerCase()

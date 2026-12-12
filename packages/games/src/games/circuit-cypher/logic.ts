@@ -135,6 +135,10 @@ export interface BattleState {
   votesLeft: number
   votesRight: number
   winner: 'left' | 'right' | 'tie' | null
+  /** This tournament's id. Phones echo it on every vote and cheer, and the host drops
+   *  any that carry another: the relay keeps `vote/<i>/<pid>` from the LAST tournament
+   *  (Play again reloads the host, which then replays them into the new matchup 0). */
+  g?: string
 }
 
 /** One matchup's resolved outcome, the input to the payout. */

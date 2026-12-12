@@ -10,7 +10,14 @@ import type { DrawValue } from '@doot-games/ui'
 import { computed } from 'vue'
 import type { DrawVoteContent, DrawVoteInput } from './block'
 
-const props = defineProps<{ content: DrawVoteContent; modelValue: DrawVoteInput; disabled?: boolean }>()
+const props = defineProps<{
+  content: DrawVoteContent
+  modelValue: DrawVoteInput
+  disabled?: boolean
+  /** The option ids this player authored, from the host (hide by id). Absent from an
+   *  older host, in which case we fall back to matching their own submission. */
+  myOptionIds?: string[]
+}>()
 const emit = defineEmits<{ 'update:modelValue': [value: DrawVoteInput] }>()
 
 const room = injectDootRoom()
@@ -20,7 +27,9 @@ const myKey = computed(() => {
   return mine?.strokes?.length ? JSON.stringify(mine.strokes) : ''
 })
 const visible = computed(() =>
-  props.content.options.filter((o) => !myKey.value || JSON.stringify(o.drawing.strokes) !== myKey.value),
+  props.myOptionIds
+    ? props.content.options.filter((o) => !props.myOptionIds!.includes(o.id))
+    : props.content.options.filter((o) => !myKey.value || JSON.stringify(o.drawing.strokes) !== myKey.value),
 )
 
 function pick(id: string) {

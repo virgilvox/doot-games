@@ -2,8 +2,138 @@
 
 Snapshot of where Doot stands, for the next session or contributor. Pair with [`Doot-PRD.md`](./Doot-PRD.md) (the spec), [`CLAUDE.md`](./CLAUDE.md) (conventions), and [`docs/`](./docs).
 
-_Last updated: 2026-09-07. The default branch is `main` (every push to `main` deploys to
+_Last updated: 2026-12-11. The default branch is `main` (every push to `main` deploys to
 prod via CI, no staging)._
+
+> **WHOLE-APP AUDIT: WHY REVEALS SHOWED NO ANSWER, AND WHAT ELSE WAS WRONG (2026-12-11).
+> FIXED IN THE WORKING TREE, NOT COMMITTED OR DEPLOYED.** 1097 tests (16 new, each written
+> to fail on the old code), every package typechecks.
+>
+> **Why some games showed no correct answer on reveal. Four separate causes:**
+> - **A non-owner host got a redacted config** (the Z2CP cause, left open as a "product
+>   decision"). DECIDED by the user: serve keys to any host. `configForReader`
+>   (`server/utils/games-repo.ts`, tested) returns the config whole for the owner and for
+>   any `?for=play` read; browse/edit reads stay redacted. This hit every saved community
+>   or featured game hosted by anyone but its signed-in owner, INCLUDING the owner on a TV
+>   that isn't logged in, and it didn't just zero the scores: Quiz or Die (`questions: []`),
+>   Faker, Wavelength and Fib Finder lost their content outright. Invariant #3 is unchanged:
+>   keys stay off the relay until each round's reveal. The lobby warning still fires for a
+>   deck column that never resolved; its copy no longer blames ownership.
+> - **Quiz or Die phone:** the per-question reset watcher keyed on `phase`, so `question ->
+>   reveal` nulled `myAnswer` just before the comparison and every correct player read
+>   "Watch the screen". The phone also now shows the right option's text.
+> - **Deck-bound `correct` was copied raw**: `"Paris"` / `"B"` reached the key (reveal read
+>   "The answer was .", nobody scored), and the Decks by Doot 1-based column shifted every
+>   answer one option late. `coerceBound` (`runtime/decks.ts`) applies the `choiceFromRow`
+>   rule after every binding lands. An old test had pinned `correct: 'Paris'`; corrected.
+> - **A summary arriving after the state flip** (an offloaded summary in a big room) left
+>   answer-keyed phone reveals blank; GamePlayer shows "Revealing..." until it lands. And a
+>   host reloaded ON a reveal now re-reads that round's summary (Ballpark went blank).
+>
+> **Other real bugs fixed:**
+> - **A restart after a host reload that fell back to the lobby inherited the old run**:
+>   round 0's OLD answer key was readable on the relay before its reveal (an invariant #3
+>   leak), phones showed "Locked in" with last run's pick, and the host scored it. The
+>   `nextGame` wipe is now `clearPreviousRun`, also called by `start()` when `priorSession`
+>   says this is our own reloaded room.
+> - **Late joiners were locked out of rounds 0..N-1 of every later game** (Play again,
+>   session legs). Host zeroes roster join indices in `clearPreviousRun`; the phone resets its
+>   own in `noticeNewGame` (index stepping back to 0, or active after lobby/results) and
+>   republishes its profile.
+> - **Collect-photo rounds (`fromShares`) published the authored round unredacted**, key
+>   included (invariant #3). The derive now publishes `redactContent(...)` and hands the
+>   engine the full round as a host-only `local` copy (new optional `deriveContent` field).
+> - Resume refuses when the index/state read times out (was "round 0, ready", pulling phones
+>   backwards). The secret-content sweep covers every seen player, not just the live roster.
+> - Quiz or Die finale crashed (`rand([])`) on a category with no correct option; dropped in
+>   `buildConfig` and skipped in the show.
+> - Editor: Save then Publish created TWO games (POST twice). A stale editor draft hijacked
+>   every later "Host now" for that type in the tab (now only `?draft=1` reads it, with its
+>   own host-session key). `/play/[room]` ignored a corrected room code. StandingsPeek
+>   highlighted by name (now id).
+> - Server: `/api/decks` + `/api/playlists` writes are rate-limited; playlists are behind
+>   the ban guard; a malformed `@handle` is a 400, not a 500.
+>
+> **SECOND PASS (same day): an independent review of the diff above, then everything it
+> and the earlier "found, not fixed" list turned up. Also fixed, also uncommitted.**
+> - **Admin and moderation.** The allowlist only promotes a VERIFIED email (a completed
+>   password reset verifies it), and so does the first-account bootstrap. A ban now covers
+>   `/mcp` writes and `/api/auth/update-user`, and revokes every session and OAuth token
+>   (`endAllAccess`). A password change revokes Connect-with-Claude tokens like a reset does.
+>   Admin takedowns set a `visibility_cap` on the game/deck that owner edits, PATCH/PUT and
+>   MCP can no longer exceed (`utils/moderation.ts`); the editor greys out the blocked
+>   choices and says why.
+> - **One host-room composable.** `useHostedGame` builds the loaded game for both
+>   `HostRoom` and `SessionHostRoom`, so playlists get the content filter, timers toggle,
+>   player cap, `resumable` and a per-leg `:key`. A reload resumes only if a config
+>   FINGERPRINT matches the one saved with the lobby (an edited draft no longer resumes into
+>   a different game), and a playlist reload restores its leg, picks and running scores.
+> - **Run id.** The host mints `/run` on every start and Play again; profiles carry it. A
+>   profile left over from an earlier game no longer hands a phone a stale join index, and a
+>   phone that slept through Play again notices the new run. `roomCodeTaken` reset
+>   `priorSession` for the wrong room.
+> - **Hide your own entry by id.** Judge rounds publish each author's option ids
+>   (`/round/<i>/own/<pid>`, run-stamped); Vote, Split, Fib Finder, DrawVote and PhotoVote
+>   hide by id instead of by text (a Fib lie equal to the truth used to hide the truth).
+> - **Custom hosts rebuild from retained `/x/*` state on reload**: Truth or Share (with a
+>   per-game nonce on every phone message and a "start a fresh room" fallback), Bingo (calls
+>   and claims), Call It, and the tier show (resumes its item; the "Leaning" chip makes
+>   `liveConsensus` do something; the timer is labelled per item). Circuit Cypher stamps a
+>   tournament id on votes and cheers (Play again used to count the LAST tournament's
+>   retained votes) and counts distinct cheering players, not taps.
+> - **Relay/engine.** A superseded slow offload no longer lands over a newer publish
+>   (per-address ticket). The config size guard uses `claspEncodedSize` (CJK quizzes were
+>   measured at a third of their size). `myTeam` follows a host reassignment. Audience pings
+>   are pruned. `next()` publishes state before index (a phone briefly showed the new round
+>   in the old reveal state).
+> - **Decks.** A bound `correct` reads a number before a label, and an unresolvable cell
+>   blanks the key with a lobby warning instead of keeping the authored answer. `draw: N`
+>   remaps every later round's `from` / `fromShares.from`.
+> - **Scoring and reveals** (`runtime/derive.ts`, `blocks/*`): standings double the real
+>   final round, not the last revealed one; typed answers no longer fuzz numbers, short
+>   names (Iraq/Iran) or a different first letter, and "U.S.A." matches "USA"; Survey
+>   enforces its guess limit and matches exact answers first; ties crown every winner in
+>   Vote/DrawVote/PhotoVote/Ballpark; Split's reveal shows the same points as the board;
+>   Categories/Hivemind fold accents; wager's net counts in mixed games and team totals
+>   (bankrolls used to be summed); NaN guards in Rate/Wavelength; won tint needs a score.
+> - **Markdown and MCP.** A bare `## deck` no longer throws; only `(correct)` is stripped
+>   from a choice; a missing or doubled mark warns; `timer: 1:30` and `answer: 8,849` parse;
+>   out-of-range values are clamped with a warning; deck rows keep leading tabs and `# `.
+>   MCP `update_game` keeps the stored type, settings, decks, sections and per-round options;
+>   `update_deck` keeps the name; `set_game_meta` validates; `validate_doot_game` runs the
+>   same schema as the save; `save_game` keeps `draw:`/`bind:`.
+> - **Editor.** Deleting the marked answer clears it ("Pick the right answer") instead of
+>   moving it to a neighbour; a judge round checks its source can feed it; a round pulling
+>   from a removed deck, or a shared photo from a Collect round that moved below it, is
+>   flagged; "Host now" sends linked decks resolved; markdown import applies the header
+>   fields; edits made during a save stay unsaved; a deck description can be cleared.
+> - **Uploads and server.** Presigned PUTs sign content-type AND content-length with a
+>   5-minute expiry (they were unsigned and valid for a day). Anonymous room blobs have a
+>   per-IP byte budget (150 MB per 5 min). `fetch-image` blocks IPv4-compatible IPv6,
+>   Teredo and 198.18/15. A throttled password-reset request no longer writes a token row.
+>   The play-count ping ignores a private game unless its owner hosts it. Phone blocks: the
+>   chainline input keeps a trailing space while typing; Collect's empty input matches its
+>   kind; the solo branch and TierReveal key and show correctly.
+>
+> **STILL OPEN.**
+> 1. **Check one real upload before deploying.** The signed content-length was verified
+>    against aws4fetch's signer, not against DigitalOcean Spaces (no storage locally).
+>    Upload one image in the editor on a staging-like setup; a 403 means Spaces wants the
+>    old unsigned headers, and `presignUpload` (`utils/storage.ts`) is the one place to look.
+> 2. Spaces lifecycle rule for `rooms/` is still unset (infra notes).
+> 3. MCP can't check round content against each block's schema: every `block.ts` imports its
+>    views, so the server can't load the schemas. The parser clamps instead and a corpus test
+>    checks its output against the real schemas. Splitting schemas into `.vue`-free modules
+>    would close it.
+> 4. Ballpark scores by distance with no per-question scale (a year question scores almost
+>    everyone the same). Needs a tolerance field; a design change.
+> 5. Wager mixed with Guess: bets of 100-500 dwarf 1-point answers now that wager counts.
+>    A scale decision. A broke player's phone still shows "-500" for a lost bet.
+> 6. Plausible, unconfirmed: a DrawCanvas teardown race; Split live tallies and Collect host
+>    photos are design questions. The plugin bridge (phase two) has no size cap.
+> - Browser-verified against `pnpm dev`: `host-reload`, `host-resume`, `session`,
+>   `autolock` (needs `BASE_URL=http://localhost:3000`; it defaults to 3001) and `qod` all
+>   green, 0 page errors. NOT yet checked by hand: a non-owner hosting a saved quiz end to end.
 
 > **THE TWO OPEN DECISIONS, DECIDED (2026-09-07). SHIPPED + DEPLOYED as `769873c`
 > (CI `34171534169`, all four jobs green).**

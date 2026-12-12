@@ -17,7 +17,7 @@ const MAX_REDIRECTS = 4
 // the extension. All three must agree on the allowed formats.
 const ALLOWED_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
-function isBlockedIp(ip: string): boolean {
+export function isBlockedIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const p = ip.split('.').map(Number)
     const a = p[0] ?? -1
@@ -27,6 +27,8 @@ function isBlockedIp(ip: string): boolean {
     if (a === 172 && b >= 16 && b <= 31) return true
     if (a === 192 && b === 168) return true
     if (a === 100 && b >= 64 && b <= 127) return true // CGNAT
+    if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmarking (often internal)
+    if (a === 192 && b === 0 && p[2] === 0) return true; // 192.0.0.0/24 IETF protocol assignments
     if (a >= 224) return true // multicast / reserved
     return false
   }
@@ -38,6 +40,10 @@ function isBlockedIp(ip: string): boolean {
     if (low.startsWith('64:ff9b:') || low.startsWith('64:ff9b::')) return true // NAT64 (embeds v4)
     if (low.startsWith('2002:')) return true // 6to4 (embeds arbitrary v4)
     if (low.startsWith('::ffff:')) return isBlockedIp(low.slice(7)) // IPv4-mapped
+    // Anything else in ::/96 is loopback, unspecified or IPv4-compatible (`::127.0.0.1`,
+    // `::7f00:1`), which reaches the embedded v4 address. No global address starts "::".
+    if (low.startsWith('::')) return true
+    if (low.startsWith('2001:0:') || low.startsWith('2001::')) return true; // Teredo (embeds v4)
     return false
   }
   return true // unknown form: block

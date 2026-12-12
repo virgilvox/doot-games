@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decodeImageData, sniffImageType } from './fetch-image'
+import { decodeImageData, isBlockedIp, sniffImageType } from './fetch-image'
 
 /** A real 1x1 PNG (the smallest valid one), used as the happy-path fixture. */
 const PNG_1PX =
@@ -49,5 +49,32 @@ describe('decodeImageData', () => {
   it('rejects payloads over the 5MB cap before decoding', () => {
     const big = 'A'.repeat(Math.ceil(5 * 1024 * 1024 * 1.4) + 8)
     expect(() => decodeImageData(big)).toThrow(/too large/i)
+  })
+})
+
+describe('isBlockedIp', () => {
+  it('blocks private, loopback and embedded-v4 forms', () => {
+    for (const ip of [
+      '127.0.0.1',
+      '10.1.2.3',
+      '169.254.169.254',
+      '198.18.0.1',
+      '198.19.255.1',
+      '192.0.0.8',
+      '::1',
+      '::',
+      '::127.0.0.1',
+      '::7f00:1',
+      '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '2001:0:4136:e378::1',
+      'fd00::1',
+    ]) {
+      expect(isBlockedIp(ip), ip).toBe(true)
+    }
+  })
+  it('lets public addresses through', () => {
+    for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '198.20.0.1'])
+      expect(isBlockedIp(ip), ip).toBe(false)
   })
 })

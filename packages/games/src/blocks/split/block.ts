@@ -17,7 +17,7 @@ import {
 } from '@doot-games/sdk'
 import { crowdBloc } from '../../runtime/crowd'
 import { safetyEntries } from '../safety'
-import { closenessToHalf, roundMultiplier, splitPoints } from '../scoring'
+import { aggregateMultiplier, closenessToHalf, revealMultiplier, splitPoints } from '../scoring'
 import { scaleReadTimer } from '../timing'
 import SplitHost from './SplitHost.vue'
 import SplitPlayer from './SplitPlayer.vue'
@@ -83,6 +83,14 @@ function tally(
   return { yes, no }
 }
 
+/** What one scenario scores its author: closeness to 50/50, times the round
+ *  multiplier, halved for a timed-out safety dilemma. Shared by the reveal and the
+ *  aggregate so the two can never disagree. Pure. */
+export function scenarioPoints(yes: number, total: number, mult: number, safety: boolean): number {
+  const pts = splitPoints(yes, total) * mult
+  return safety ? Math.round(pts / 2) : pts
+}
+
 export const splitBlock = defineBlock<SplitContent, SplitInput>({
   kind: 'split',
   name: 'Split',
@@ -134,13 +142,20 @@ export const splitBlock = defineBlock<SplitContent, SplitInput>({
     const authors = ans?.authors ?? {}
     const nameOf = (pid: string) =>
       ctx.players.find((p) => p.id === pid)?.name ?? ans?.names?.[pid] ?? 'Someone'
+    // The points each author actually scores here, final-round double and safety half
+    // included, so the reveal agrees with the board.
+    const mult = revealMultiplier(ctx)
+    const safety = new Set(ans?.safety ?? [])
     const results = ctx.content.scenarios.map((s) => {
       const author = authors[s.id]
       const { yes, no } = tally(s, ctx.inputs, author, ctx.audienceVotes)
-      return { id: s.id, text: s.text, author: nameOf(author ?? ''), yes, no, points: splitPoints(yes, yes + no) }
+      const points = scenarioPoints(yes, yes + no, mult, safety.has(s.id))
+      return { id: s.id, text: s.text, author: nameOf(author ?? ''), yes, no, points, even: splitPoints(yes, yes + no) }
     })
-    results.sort((a, b) => b.points - a.points)
-    return { prompt: ctx.content.prompt, results }
+    // Most divisive first (closest to 50/50), not most points: a half-scored safety
+    // dilemma can still be the one that split the room.
+    results.sort((a, b) => b.even - a.even || b.points - a.points)
+    return { prompt: ctx.content.prompt, results: results.map(({ even: _even, ...r }) => r) }
   },
 
   aggregate: (ctx: BlockResultsContext<SplitContent, SplitInput>): ResultsFragment => {
@@ -158,14 +173,13 @@ export const splitBlock = defineBlock<SplitContent, SplitInput>({
       const authors = ans?.authors ?? {}
       const safety = new Set(ans?.safety ?? [])
       const inputs = ctx.inputsFor(round.index)
-      const mult = roundMultiplier(ri, ctx.rounds.length)
+      const mult = aggregateMultiplier(ri, ctx)
       for (const s of round.content.scenarios) {
         const pid = authors[s.id]
         if (!pid) continue
         const { yes, no } = tally(s, inputs, pid, ctx.audienceVotesFor?.(round.index))
         const total = yes + no
-        let pts = splitPoints(yes, total) * mult
-        if (safety.has(s.id)) pts = Math.round(pts / 2) // a timed-out safety dilemma scores half
+        const pts = scenarioPoints(yes, total, mult, safety.has(s.id))
         scores.set(pid, (scores.get(pid) ?? 0) + pts)
         // Show how close to a 50/50 split each scenario landed (closeness %).
         bars.push({

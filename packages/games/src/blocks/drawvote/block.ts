@@ -19,7 +19,7 @@ import {
   z,
 } from '@doot-games/sdk'
 import type { DrawValue } from '@doot-games/ui'
-import { BASE_POINTS, pityPoints, roundMultiplier, sweepBonus, voteSharePoints } from '../scoring'
+import { BASE_POINTS, aggregateMultiplier, pityPoints, sweepBonus, topVoted, voteSharePoints } from '../scoring'
 import { scaleReadTimer } from '../timing'
 import DrawVoteHost from './DrawVoteHost.vue'
 import DrawVotePlayer from './DrawVotePlayer.vue'
@@ -57,7 +57,10 @@ export interface DrawVoteAnswer {
 export interface DrawVoteRevealSummary {
   prompt: string
   tallies: Array<{ id: string; drawing: DrawValue; votes: number; author: string }>
+  /** The first winner, kept for older readers; null at zero votes. Prefer `winnerIds`. */
   winnerId: string | null
+  /** Every option tied on the most votes (empty at zero votes). */
+  winnerIds: string[]
 }
 
 function hasStrokes(v: unknown): v is DrawValue {
@@ -145,7 +148,8 @@ export const drawVoteBlock = defineBlock<DrawVoteContent, DrawVoteInput>({
       author: nameOf(authors[o.id] ?? ''),
     }))
     tallies.sort((a, b) => b.votes - a.votes)
-    return { prompt: ctx.content.prompt, tallies, winnerId: tallies[0]?.votes ? tallies[0].id : null }
+    const winnerIds = topVoted(tallies)
+    return { prompt: ctx.content.prompt, tallies, winnerId: winnerIds[0] ?? null, winnerIds }
   },
 
   aggregate: (ctx: BlockResultsContext<DrawVoteContent, DrawVoteInput>): ResultsFragment => {
@@ -163,7 +167,7 @@ export const drawVoteBlock = defineBlock<DrawVoteContent, DrawVoteInput>({
       const inputs = ctx.inputsFor(round.index)
       const counts = tally(round.content.options, inputs, authors)
       const total = [...counts.values()].reduce((a, b) => a + b, 0)
-      const mult = roundMultiplier(ri, ctx.rounds.length)
+      const mult = aggregateMultiplier(ri, ctx)
       for (const opt of round.content.options) {
         const pid = authors[opt.id]
         if (!pid) continue

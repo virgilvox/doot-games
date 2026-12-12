@@ -5,29 +5,13 @@
  * redacted config), provides the room, and renders the game's Host view, the
  * generic block renderer, or the plugin's own override.
  */
-import { type RelayValue, type RoomMeta, createClaspRelay } from '@doot-games/engine'
+import { createClaspRelay } from '@doot-games/engine'
 import { provideDootRoom, useDootRoom } from '@doot-games/engine/vue'
-import {
-  GameHost,
-  buildAssignContent,
-  buildDeriveContent,
-  buildRevealSummary,
-  buildTimerFor,
-  type FilterTier,
-  gameAnswerKeys,
-  gameRounds,
-  getBlock,
-  getPlugin,
-  inlineDecks,
-  maskDerivedPublish,
-  poolRowsFor,
-  redactGameConfig,
-  resolveComposition,
-} from '@doot-games/games'
+import { GameHost, getPlugin, inlineDecks, poolRowsFor } from '@doot-games/games'
 import { DootLogo, Stage } from '@doot-games/ui'
-import { computed, onScopeDispose, provide, reactive, ref, watch } from 'vue'
+import { computed, onScopeDispose, provide, reactive, watch } from 'vue'
 
-import type { GameComposition, ScorePlayer } from '@doot-games/sdk'
+import type { GameComposition } from '@doot-games/sdk'
 
 const props = defineProps<{
   pluginId: string
@@ -52,7 +36,11 @@ const themeState = useState<string>('doot-theme', () => 'doot')
 // instead of stranding players on a regenerated code. The context is the game being
 // hosted, so opening a DIFFERENT game starts a fresh room (no inherited roster); a
 // refresh of THIS game resumes it. See useHostSession.
-const sessionContext = props.gameId ? `g:${props.gameId}` : `p:${props.pluginId}`
+// An editor hand-off (`?draft=1`) is a different game from the stock type, so it gets
+// its own room + lobby memory: sharing one would resume one's run inside the other.
+const sessionContext = props.gameId
+  ? `g:${props.gameId}`
+  : `${useRoute().query.draft === '1' ? 'd' : 'p'}:${props.pluginId}`
 const { room: roomCode, token: hostToken, lobby: savedLobby } = useHostSession({ context: sessionContext })
 const relay = createClaspRelay(runtime.public.relayUrl as string, { name: 'doot-host' }, { assets: createEphemeralAssets(roomCode) })
 const room = useDootRoom({ relay, room: roomCode, role: 'host', hostToken, nameFilter: playerNameFilter })
@@ -65,24 +53,27 @@ watch(() => room.code.value, (c) => persistHostRoom(sessionContext, c))
 
 // Precedence: an explicit config (a saved game) > the editor draft (if it's for
 // this game type) > a fresh pool sample (replayable flagships) > the default deck.
+// Only an explicit editor hand-off (`?draft=1`, which a host-tab reload keeps) reads
+// the draft. The draft is never cleared, so without the flag every later "Host now"
+// for this game type in the tab hosted the last edit instead of the stock game.
 const draft = useGameDraft()
-const fromDraft = draft.value && draft.value.pluginId === plugin.manifest.id ? draft.value : null
+const wantsDraft = useRoute().query.draft === '1'
+const fromDraft = wantsDraft && draft.value && draft.value.pluginId === plugin.manifest.id ? draft.value : null
 // Theme precedence: a saved game's theme > the draft's theme (survives a host-tab
 // reload via the persisted draft) > the global selection.
 const themeId = props.themeId ?? fromDraft?.themeId ?? themeState.value
 themeState.value = themeId // adopt it for the whole host shell
 
-// The roster, read lazily at derive/reveal time (it changes as players join).
-// Read the runtime's authoritative roster directly rather than the reactive
-// snapshot: derive/reveal run synchronously inside host actions, and the Vue
-// computed can lag, which would drop author names from a derived round's reveal.
-const getPlayers = (): ScorePlayer[] =>
-  room.runtime.recentPlayers().map((p) => ({ id: p.id, name: p.name, joinedAtIndex: p.joinedAtIndex }))
+// Lobby controls (timers, content filter, player cap) and the LoadedGame assembly
+// are shared with the session host so the two can't drift (see useHostedGame).
+const hosted = useHostedGame(room, { roomCode, savedLobby })
+const { timersOff, contentFilter } = hosted
 
 // A creator's attached content deck (a saved pool game carries it under the reserved
 // `pool` key in config.decks). `inlineDecks` unwraps it to a Deck; a `{ref}` is already
 // resolved to inline server-side on the play read, and a dropped/unreadable ref is absent.
-const poolDeckInline = game.contentPool ? inlineDecks(props.config?.decks)['pool'] : undefined
+// An editor hand-off (`?draft=1`) carries its decks already resolved, so read it too.
+const poolDeckInline = game.contentPool ? inlineDecks((props.config ?? fromDraft?.config)?.decks)['pool'] : undefined
 
 // For a pooled flagship, let the host pick the round count from the lobby. True for a
 // fresh-hosted flagship, OR a saved game that attaches a creator pool deck (so the
@@ -101,48 +92,11 @@ if (roundConfig && game.contentPool && poolDeckInline) {
 }
 provide('dootRoundConfig', roundConfig)
 
-// Optional soft player cap, set by the host from the lobby. Changing it republishes
-// meta so the join screen can turn away a new player once the room is at the cap.
-const playerCap = ref<number | null>(null)
-provide('dootPlayerCap', playerCap)
-watch(playerCap, (cap) => {
-  if (room.phase.value === 'lobby') room.host.setPlayerCap(cap)
-})
-
-// Optional "turn off timers" toggle, set from the lobby. Timers are on by default;
-// when off, every round's timer is nulled so nothing auto-locks and the host (or
-// the delegated driver) advances each round by hand.
-const timersOff = ref(false)
-provide('dootTimersOff', timersOff)
-
-// Optional content filter (off / moderate / strict), set from the lobby. Masks the
-// flagged words in the derived gallery text before it is published, so the room
-// never sees them on the big screen. Read at derive time (lobby-only choice).
-const contentFilter = ref<FilterTier>('off')
-provide('dootContentFilter', contentFilter)
-
-// Restore the host's lobby choices from a prior load of THIS context BEFORE the
-// first load(), so a reload rebuilds the identical config (round count, timers,
-// filter) and the engine can resume the running game instead of resetting. Pure
-// seeding of the reactive choices; no effect if nothing was persisted.
-if (savedLobby) {
-  if (roundConfig && typeof savedLobby.roundCount === 'number') {
-    roundConfig.value = Math.min(Math.max(savedLobby.roundCount, roundConfig.min), roundConfig.max)
-  }
-  if (typeof savedLobby.timersOff === 'boolean') timersOff.value = savedLobby.timersOff
-  if (savedLobby.contentFilter) contentFilter.value = savedLobby.contentFilter as FilterTier
-}
-
-/** Null out every round's timer when the host turned timers off. */
-function applyTimers(config: GameComposition): GameComposition {
-  if (!timersOff.value) return config
-  return {
-    ...config,
-    rounds: config.rounds.map((r) => ({
-      ...r,
-      content: { ...(r.content as Record<string, unknown>), timer: null },
-    })),
-  }
+// Restore the round count from a prior load of THIS context BEFORE the first load()
+// (useHostedGame restores timers + filter), so a reload rebuilds the identical config
+// and the engine can resume the running game instead of resetting.
+if (savedLobby && roundConfig && typeof savedLobby.roundCount === 'number') {
+  roundConfig.value = Math.min(Math.max(savedLobby.roundCount, roundConfig.min), roundConfig.max)
 }
 
 function resolveConfig(): GameComposition {
@@ -150,64 +104,17 @@ function resolveConfig(): GameComposition {
   // (not the frozen config.rounds), so it stays replayable + honors the round slider.
   if (game.buildConfig && game.contentPool && poolDeckInline) {
     const rows = poolRowsFor(game.contentPool, poolDeckInline)
-    return applyTimers(game.buildConfig(roomCode, { rounds: roundConfig?.value, rows }))
+    return game.buildConfig(roomCode, { rounds: roundConfig?.value, rows })
   }
-  if (props.config) return applyTimers(props.config)
-  if (fromDraft?.config) return applyTimers(fromDraft.config)
+  if (props.config) return props.config
+  if (fromDraft?.config) return fromDraft.config
   if (game.buildConfig)
-    return applyTimers(game.buildConfig(roomCode, roundConfig ? { rounds: roundConfig.value } : undefined))
-  return applyTimers(game.defaultConfig)
+    return game.buildConfig(roomCode, roundConfig ? { rounds: roundConfig.value } : undefined)
+  return game.defaultConfig
 }
 
 function buildLoadedGame() {
-  // Expand any deck-backed rounds (draw/bindings/pool) into plain rounds for play.
-  // A no-op for games without decks, so existing games are unchanged.
-  const config = resolveComposition(game, resolveConfig(), roomCode)
-  // A game is safe to RESUME on a host reload only when every answer key is static
-  // (derivable from the config). Runtime-derived (two-phase) / hidden-role / share-fed
-  // rounds compute their answer key in host memory and never put it on the relay, so a
-  // reload can't reconstruct them; those keep the clean lobby reset. See tryResumeMidGame.
-  const resumable = config.rounds.every((inst) => {
-    const b = getBlock(game, inst.block)
-    return !b?.derive && !b?.assignContent && !(inst as { fromShares?: unknown }).fromShares
-  })
-  const baseDerive = buildDeriveContent(game, config, roomCode, getPlayers, (i) => room.answerKeyFor(i))
-  const meta: RoomMeta = {
-    pluginId: game.manifest.id,
-    pluginVersion: game.manifest.version,
-    title: config.title || game.manifest.name,
-    themeId,
-  }
-  return {
-    meta,
-    config: config as unknown as RelayValue,
-    publishConfig: redactGameConfig(game, config) as unknown as RelayValue,
-    rounds: gameRounds(game, config),
-    resumable,
-    // Dynamic deadlines: a derived judge round scales its window to the gallery
-    // the room actually has to read (read-time scaling in the vote-family blocks).
-    timerFor: buildTimerFor(game, config) as never,
-    answerKeys: gameAnswerKeys(game, config) as unknown as Record<number, RelayValue>,
-    // Two-phase wiring: derive a round's content from earlier inputs at runtime,
-    // and publish a public reveal summary so phones can show personal feedback.
-    // The derive output is run through the host's content filter before publish.
-    deriveContent: ((index: number, inputsFor: (i: number) => Map<string, unknown>) => {
-      const out = baseDerive(index, inputsFor)
-      return out ? { ...out, publish: maskDerivedPublish(out.publish, contentFilter.value) } : out
-    }) as never,
-    assignContent: buildAssignContent(game, config, roomCode, getPlayers, (i) => room.answerKeyFor(i)) as never,
-    revealSummary: buildRevealSummary(
-      game,
-      config,
-      getPlayers,
-      (i) => room.runtimeContentFor(i),
-      (i) => room.answerKeyFor(i),
-      // P4B: fold the crowd into the published reveal tally only when the toggle is on,
-      // so the big screen + phones match the scored result. Read at reveal time, so the
-      // lobby toggle is current.
-      (i) => (room.meta.value?.crowdCounts ? (room.audienceVotesFor(i) as Map<string, unknown>) : new Map()),
-    ) as never,
-  }
+  return hosted.buildLoadedGame(game, resolveConfig(), themeId)
 }
 function load() {
   room.host.loadGame(buildLoadedGame())
@@ -252,6 +159,7 @@ watch(
         roundCount: roundConfig?.value,
         timersOff: timersOff.value,
         contentFilter: contentFilter.value,
+        fingerprint: hosted.fingerprint.value,
       })
     }
   },

@@ -10,12 +10,12 @@ export default defineEventHandler(async (event) => {
   // On the play/host read (`?for=play`), inline any referenced library decks so the
   // client resolver only sees inline decks. The editor read omits the flag and keeps
   // refs intact (so re-saving preserves the reference rather than snapshotting it).
-  if (getQuery(event).for === 'play') {
+  const forPlay = getQuery(event).for === 'play'
+  if (forPlay) {
     game.config = await resolveDeckRefs(game.config, game.ownerId)
   }
-  // Non-owners never receive answer keys (withholding holds for the API too).
-  // The owner gets the full config so they can host/edit it.
-  if (!isOwner) game.config = redactConfigForViewer(game.config, game.pluginId)
+  // Answer keys: whole for the owner and for any HOST read; redacted otherwise.
+  game.config = configForReader(game.config, game.pluginId, { isOwner, forPlay })
   // Credit the author by display name (never their email), and surface their
   // @handle so the byline can link to /u/@handle when they've claimed one.
   const author = game.ownerId ? (await authorsFor([game.ownerId])).get(game.ownerId) : undefined
@@ -25,6 +25,8 @@ export default defineEventHandler(async (event) => {
   // (never expose the email-derived name once a handle exists).
   return {
     ...game,
+    // The takedown cap is the owner's business (their editor explains it), nobody else's.
+    visibilityCap: isOwner ? (game.visibilityCap ?? null) : null,
     isOwner,
     bookmarked,
     authorName: author?.handle ? null : (author?.name ?? null),

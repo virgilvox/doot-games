@@ -100,3 +100,20 @@ describe('photovote revealSummary', () => {
     expect(summary.tallies[0]).toMatchObject({ votes: 1, author: 'Ada', media: pic(1) })
   })
 })
+
+describe('photovote revealSummary on a tie', () => {
+  it('crowns both photos in a 1-1 tie', () => {
+    const { publish, answer } = derive(
+      new Map<string, unknown>([
+        ['A', { media: pic(1) }],
+        ['B', { media: pic(2) }],
+      ]),
+    )
+    const tie = new Map<string, PhotoVoteInput>([
+      ['A', { choice: 'o1' }],
+      ['B', { choice: 'o0' }],
+    ])
+    const s = photoVoteBlock.revealSummary!({ content: publish, inputs: tie, answer, players }) as PhotoVoteRevealSummary
+    expect([...s.winnerIds].sort()).toEqual(['o0', 'o1'])
+  })
+})

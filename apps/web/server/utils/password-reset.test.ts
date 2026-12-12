@@ -39,3 +39,14 @@ describe('ResetThrottle', () => {
     expect(t.allow('a@x.co', 3_600_001)).toBe(true)
   })
 })
+
+describe('ResetThrottle.wouldAllow', () => {
+  it('peeks without recording, and agrees with allow', () => {
+    const t = new ResetThrottle(60_000, 5)
+    expect(t.wouldAllow('a@b.co', 0)).toBe(true)
+    expect(t.wouldAllow('a@b.co', 0)).toBe(true); // a peek records nothing
+    expect(t.allow('A@b.co', 0)).toBe(true)
+    expect(t.wouldAllow('a@b.co', 1_000)).toBe(false); // inside the cooldown
+    expect(t.wouldAllow('a@b.co', 61_000)).toBe(true)
+  })
+})

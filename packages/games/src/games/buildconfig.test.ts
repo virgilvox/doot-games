@@ -348,3 +348,28 @@ describe('Circuit Cypher composition (custom-flow tournament)', () => {
     expect(new Set(leads).size).toBe(leads.length) // every scaffold is distinct
   })
 })
+
+// A finale category whose `belong` list matches none of its options has no right
+// answer; the show picked `rand([])` and threw, hanging Quiz or Die at the finale.
+describe('quiz-or-die drops unplayable finale categories', () => {
+  const content = (rows: Array<Record<string, string | number>>) =>
+    quizOrDie.buildConfig!('SEED', { rows }).rounds[0]!.content as {
+      finalCats: Array<{ cat: string; opts: Array<{ t: string; ok: boolean }> }>
+    }
+  const q = { q: 'Q?', options: 'a|b|c', correct: 1 }
+
+  it('keeps a category with a matching belong and drops one with none', () => {
+    const cats = content([
+      q,
+      { cat: 'Planets', options: 'Mars|Bread|Venus', belong: 'mars|venus' },
+      { cat: 'Typo', options: 'Mars|Bread', belong: 'marz' },
+    ]).finalCats
+    expect(cats.map((c) => c.cat)).toEqual(['Planets'])
+  })
+
+  it('falls back to the built-in finale when no creator category is playable', () => {
+    const cats = content([q, { cat: 'Typo', options: 'x|y', belong: 'z' }]).finalCats
+    expect(cats.length).toBeGreaterThan(0)
+    expect(cats.every((c) => c.opts.some((o) => o.ok))).toBe(true)
+  })
+})

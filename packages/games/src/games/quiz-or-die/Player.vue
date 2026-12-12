@@ -36,14 +36,26 @@ const amAtRisk = computed(() => (show.value?.cellar?.atRisk ?? show.value?.revea
 // ── local submit tracking (reset per question / floor / finale round) ──
 const myAnswer = ref<number | null>(null)
 const sent = ref(false)
+// `reveal` folds into `question`: it is the SAME question being answered, and
+// clearing `myAnswer` on that flip made a correct player read "Watch the screen".
 watch(
-  () => [show.value?.question?.qIndex, show.value?.cellar?.floor, show.value?.cellar?.game, show.value?.finale?.round, show.value?.phase].join(':'),
+  () => {
+    const p = show.value?.phase
+    return [show.value?.question?.qIndex, show.value?.cellar?.floor, show.value?.cellar?.game, show.value?.finale?.round, p === 'reveal' ? 'question' : p].join(':')
+  },
   () => {
     myAnswer.value = null
     sent.value = false
     finPicks.value = []
   },
 )
+
+// The right option's text, shown on the phone at reveal (it used to live only on the TV).
+const revealedAnswer = computed(() => {
+  const r = show.value?.reveal
+  if (phase.value !== 'reveal' || !r || typeof r.correct !== 'number') return ''
+  return show.value?.question?.a?.[r.correct] ?? ''
+})
 
 // ── trivia ──
 function answer(i: number) {
@@ -169,6 +181,7 @@ const amGhost = computed(() => me.value?.alive === false)
           <h2 class="bad">Wrong</h2><p>Down to the Cellar with you.</p>
         </template>
         <template v-else><h2>Watch the screen</h2></template>
+        <p v-if="revealedAnswer" class="hint">The answer was <b>{{ revealedAnswer }}</b>.</p>
       </div>
 
       <!-- CELLAR -->

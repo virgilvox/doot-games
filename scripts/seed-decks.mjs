@@ -153,9 +153,17 @@ for (const deck of DECKS) {
     rows: deck.rows,
   }
   const id = owned.get(deck.name)
-  const res = id
-    ? await api(`/api/decks/${id}`, { method: 'PUT', body, cookie })
-    : await api('/api/decks', { method: 'POST', body, cookie })
+  const write = () =>
+    id ? api(`/api/decks/${id}`, { method: 'PUT', body, cookie }) : api('/api/decks', { method: 'POST', body, cookie })
+  let res = await write()
+  // Deck writes share the per-IP write limit with game saves (40 a minute), and this
+  // script makes one write per deck. On a 429, wait out the window and try again.
+  for (let tries = 0; res.status === 429 && tries < 3; tries++) {
+    const wait = Math.max(5, Number(res.headers?.get?.('retry-after')) || 60)
+    console.log(`  .. rate limited, waiting ${wait}s`)
+    await new Promise((r) => setTimeout(r, wait * 1000))
+    res = await write()
+  }
   if (res.status >= 400) {
     failed++
     console.log(`  x ${deck.name} (${deck.rows.length} rows) -> ${res.status} ${JSON.stringify(res.json)}`)

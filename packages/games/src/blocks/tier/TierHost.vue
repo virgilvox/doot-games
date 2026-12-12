@@ -112,7 +112,15 @@ function inkOf(i: number): string {
 
 // ── Drive the show ──────────────────────────────────────────────────────────
 function publishShow() {
-  const s: TierShow = { phase: phase.value, index: itemIndex.value, count: itemCount.value, deadline: deadline.value, paused: paused.value }
+  const s: TierShow = {
+    phase: phase.value,
+    index: itemIndex.value,
+    count: itemCount.value,
+    deadline: deadline.value,
+    paused: paused.value,
+    round: room.round.value.index,
+    pausedMs: paused.value ? pauseRemaining.value : undefined,
+  }
   room.publishExtra('tiershow', s as unknown as RelayValue)
 }
 function openItem(i: number) {
@@ -166,11 +174,49 @@ const isLive = computed(
     room.host.can('next') ||
     room.host.can('finish'),
 )
+// Pick the show back up where a reloaded host left it. The engine resumes the round
+// ('open'), but the item cursor lived here, so the show restarted at item 1 and
+// re-asked everything the room had already placed. The host's own retained
+// `/x/tiershow` says which item was up and whether it had landed.
+function resumeShow(s: TierShow) {
+  const i = Math.min(Math.max(0, s.index | 0), Math.max(0, itemCount.value - 1))
+  itemIndex.value = i
+  phase.value = s.phase === 'reveal' ? 'reveal' : 'voting'
+  revealedUpTo.value = phase.value === 'reveal' ? i : i - 1
+  paused.value = !!s.paused && phase.value === 'voting' && isTimed.value
+  pauseRemaining.value = paused.value ? Math.max(0, s.pausedMs ?? perItemSeconds.value * 1000) : 0
+  deadline.value = phase.value === 'voting' && isTimed.value && !paused.value ? (s.deadline ?? Date.now() + perItemSeconds.value * 1000) : null
+  publishShow()
+}
+function startShow() {
+  if (props.state === 'ready') {
+    if (room.host.can('open')) room.host.openVoting()
+    openItem(0)
+    return
+  }
+  // Mounted on a round that is already running: a host reload (or a remount).
+  if (!isLive.value) {
+    openItem(0)
+    return
+  }
+  const round = room.round.value.index
+  let settled = false
+  let stop: (() => void) | null = null
+  const settle = (s: TierShow | null) => {
+    if (settled) return
+    settled = true
+    stop?.()
+    if (s && (s.round === undefined || s.round === round) && s.count === itemCount.value) resumeShow(s)
+    else openItem(0)
+  }
+  stop = room.onExtra('tiershow', (v) => settle((v as unknown as TierShow | null) ?? null))
+  if (settled) stop()
+  setTimeout(() => settle(null), 1500)
+}
 onMounted(() => {
   if (!started) {
     started = true
-    if (props.state === 'ready' && room.host.can('open')) room.host.openVoting()
-    openItem(0)
+    startShow()
   }
   timer = setInterval(() => {
     nowMs.value = Date.now()
@@ -251,6 +297,11 @@ onUnmounted(() => {
               </div>
               <div v-else class="tl-bar" aria-hidden="true"><span class="tl-bar-fill" :style="{ width: `${lockCount.total ? (lockCount.locked / lockCount.total) * 100 : 0}%` }" /></div>
               <p v-if="remaining != null" class="tl-timer mono" :class="{ paused }">{{ paused ? 'paused' : remaining + 's' }}</p>
+              <!-- "Show the board forming live": where the item is heading as votes land.
+                   Off keeps the room's lean hidden until the reveal. -->
+              <p v-if="content.liveConsensus !== false && lockCount.locked > 0 && currentResult && currentResult.tier >= 0" class="tl-leaning">
+                Leaning <span class="tl-leaning-chip" :style="{ '--tc': colorOf(currentResult.tier), '--tt': inkOf(currentResult.tier) }">{{ tiers[currentResult.tier]?.label }}</span>
+              </p>
             </template>
           </template>
         </div>
@@ -492,6 +543,21 @@ onUnmounted(() => {
   font-size: 22px;
   font-weight: 800;
   color: var(--ink);
+}
+.tl-leaning {
+  margin-top: 8px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.tl-leaning-chip {
+  display: inline-block;
+  min-width: 2em;
+  padding: 2px 10px;
+  border-radius: 8px;
+  background: var(--tc);
+  color: var(--tt);
+  font-weight: 800;
+  text-align: center;
 }
 .tl-timer.paused {
   color: var(--mute);

@@ -18,6 +18,9 @@ const props = defineProps<{
   disabled?: boolean
   /** This player's own submission rendered to votable text (from the renderer). */
   myMakeText?: string
+  /** The option ids this player authored, from the host (hide by id). Absent from an
+   *  older host, in which case we fall back to matching their own submission. */
+  myOptionIds?: string[]
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: VoteInput] }>()
 
@@ -29,7 +32,13 @@ const myText = computed(() => {
   const mine = prev >= 0 ? (room.inputFor(prev) as { text?: string } | undefined) : undefined
   return mine?.text?.trim() ?? ''
 })
-const visible = computed(() => props.content.options.filter((o) => o.text.trim() !== myText.value))
+// By id when the host says which options are ours: matching text missed an answer the
+// content filter had masked (the player could then vote for, and waste a vote on, it).
+const visible = computed(() =>
+  props.myOptionIds
+    ? props.content.options.filter((o) => !props.myOptionIds!.includes(o.id))
+    : props.content.options.filter((o) => o.text.trim() !== myText.value),
+)
 const selectedIndex = computed(() => visible.value.findIndex((o) => o.id === props.modelValue.choice))
 
 function onSelect(i: number) {

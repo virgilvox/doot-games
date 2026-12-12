@@ -13,7 +13,7 @@
 import { LibsqlDialect } from '@libsql/kysely-libsql'
 import { hash, verify } from '@node-rs/argon2'
 import { type BetterAuthOptions, betterAuth } from 'better-auth'
-import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { mcp, username } from 'better-auth/plugins'
 import { sql } from 'drizzle-orm'
 import { databaseUrl, useDb } from './db'
@@ -28,9 +28,8 @@ import { buildResetUrl, RESET_TOKEN_TTL_SECONDS, ResetThrottle, resetEmail } fro
  * better-auth boundary so the editor's caps aren't the only line of defense.
  */
 const PROFILE_MAX = { name: 60, bio: 280, displayUsername: 40, image: 2000 } as const
-const validateProfile = createAuthMiddleware(async (ctx) => {
-  if (ctx.path !== '/update-user' && ctx.path !== '/sign-up/email') return
-  const body = (ctx.body ?? {}) as Record<string, unknown>
+function checkProfileFields(path: string, body: Record<string, unknown>): void {
+  if (path !== '/update-user' && path !== '/sign-up/email') return
   for (const [field, max] of Object.entries(PROFILE_MAX)) {
     const v = body[field]
     if (typeof v === 'string' && v.length > max) {
@@ -41,22 +40,60 @@ const validateProfile = createAuthMiddleware(async (ctx) => {
   if (typeof body.image === 'string' && body.image.length > 0 && !/^https?:\/\//i.test(body.image)) {
     throw new APIError('BAD_REQUEST', { message: 'Avatar must be an http(s) URL.' })
   }
+}
+
+/**
+ * Before every auth endpoint: bound the profile fields, and refuse a profile edit
+ * from a banned account. ban-guard covers the REST content routes; better-auth's own
+ * `/update-user` never passes through it, so a banned account could still rewrite
+ * its public name, bio and avatar. The admin module is imported lazily to avoid an
+ * auth <-> admin import cycle.
+ */
+// better-auth's own reply to /request-password-reset, account or not (1.7.x).
+const RESET_REQUESTED = {
+  status: true,
+  message: 'If this email exists in our system, check your email for the reset link',
+}
+
+const beforeHooks = createAuthMiddleware(async (ctx) => {
+  checkProfileFields(ctx.path, (ctx.body ?? {}) as Record<string, unknown>)
+  // A throttled address gets the same reply WITHOUT reaching better-auth, which would
+  // otherwise write a fresh reset token row for every request and only skip the email.
+  if (ctx.path === '/request-password-reset') {
+    const email = (ctx.body as { email?: unknown } | undefined)?.email
+    if (typeof email === 'string' && email && !resetThrottle.wouldAllow(email))
+      return ctx.json(RESET_REQUESTED)
+  }
+  if (ctx.path === '/update-user') {
+    const session = await getSessionFromCtx(ctx).catch(() => null)
+    if (session?.user?.id) {
+      const { suspendedMessage } = await import('./admin')
+      const message = await suspendedMessage(session.user.id)
+      if (message) throw new APIError('FORBIDDEN', { message })
+    }
+  }
 })
 
 /**
- * After a sign-up, run the one-time first-admin bootstrap so the very first account on
- * a fresh deployment becomes admin (the startup pass can't, there are no accounts yet).
- * Idempotent + marker-guarded in `ensureFirstAdmin`, so this never re-promotes. Imported
- * lazily to avoid an auth <-> admin-repo import cycle, and never allowed to fail the
- * sign-up.
+ * After every auth endpoint:
+ *  - a sign-up runs the one-time first-admin bootstrap, so the very first account on a
+ *    fresh deployment becomes admin (the startup pass can't, there are no accounts
+ *    yet). Idempotent + marker-guarded in `ensureFirstAdmin`, never fails the sign-up.
+ *  - a password CHANGE ends Claude/MCP access, the same as a reset does: whoever knew
+ *    the old password may have connected it. (Resets: see afterPasswordReset.)
  */
-const bootstrapFirstAdmin = createAuthMiddleware(async (ctx) => {
-  if (ctx.path !== '/sign-up/email') return
-  try {
-    const { ensureFirstAdmin } = await import('./admin-repo')
-    await ensureFirstAdmin()
-  } catch {
-    /* bootstrap retries on the next sign-up / restart */
+const afterHooks = createAuthMiddleware(async (ctx) => {
+  if (ctx.path === '/sign-up/email') {
+    try {
+      const { ensureFirstAdmin } = await import('./admin-repo')
+      await ensureFirstAdmin()
+    } catch {
+      /* bootstrap retries on the next sign-up / restart */
+    }
+  }
+  if (ctx.path === '/change-password') {
+    const userId = ctx.context.session?.user?.id ?? ctx.context.newSession?.user?.id
+    if (userId) await revokeOAuthAccess(userId, 'password change')
   }
 })
 
@@ -125,18 +162,42 @@ async function sendResetPassword({ user, token }: { user: { email: string }; tok
 }
 
 /**
- * After a successful reset, cut off every way back in that the old password (or
- * whoever knew it) set up. better-auth deletes the user's sessions
- * (revokeSessionsOnPasswordReset), but "Connect with Claude" OAuth tokens live in
- * their own tables and would otherwise keep working for up to 7 days.
+ * Cut off every way back in that an old password (or whoever knew it) set up.
+ * better-auth deletes the user's sessions on a reset (revokeSessionsOnPasswordReset)
+ * but not on a change, and "Connect with Claude" OAuth tokens live in their own
+ * tables and would otherwise keep working for up to 7 days. Also used by a ban.
  */
-async function revokeOAuthAccess({ user }: { user: { id: string } }): Promise<void> {
+export async function revokeOAuthAccess(userId: string, why: string): Promise<void> {
   try {
     const db = await useDb()
-    await db.run(sql`DELETE FROM oauthAccessToken WHERE userId = ${user.id}`)
-    await db.run(sql`DELETE FROM oauthConsent WHERE userId = ${user.id}`)
+    await db.run(sql`DELETE FROM oauthAccessToken WHERE userId = ${userId}`)
+    await db.run(sql`DELETE FROM oauthConsent WHERE userId = ${userId}`)
   } catch (err) {
-    console.error('[doot] revoking OAuth access after password reset failed:', err instanceof Error ? err.message : String(err))
+    console.error(
+      `[doot] revoking OAuth access after ${why} failed:`,
+      err instanceof Error ? err.message : String(err),
+    )
+  }
+}
+
+/**
+ * After a successful reset: revoke OAuth access, and mark the email VERIFIED. The
+ * reset link only reaches the real inbox, so finishing one proves the address; that
+ * is what the DOOT_ADMIN_EMAILS override requires (admin-config.ts). Then re-run the
+ * first-admin bootstrap, which waits for a verified allowlisted account.
+ */
+async function afterPasswordReset({ user }: { user: { id: string } }): Promise<void> {
+  await revokeOAuthAccess(user.id, 'password reset')
+  try {
+    const db = await useDb()
+    await db.run(sql`UPDATE user SET emailVerified = 1 WHERE id = ${user.id}`)
+    const { ensureFirstAdmin } = await import('./admin-repo')
+    await ensureFirstAdmin()
+  } catch (err) {
+    console.error(
+      '[doot] marking email verified after reset failed:',
+      err instanceof Error ? err.message : String(err),
+    )
   }
 }
 
@@ -159,7 +220,7 @@ export const authOptions = {
     sendResetPassword,
     resetPasswordTokenExpiresIn: RESET_TOKEN_TTL_SECONDS,
     revokeSessionsOnPasswordReset: true,
-    onPasswordReset: revokeOAuthAccess,
+    onPasswordReset: afterPasswordReset,
   },
   // Store reset tokens HASHED, so a DB snapshot or backup can't be replayed into a
   // reset. Only the `reset-password:` prefix: the mcp plugin keeps OAuth codes in
@@ -203,7 +264,7 @@ export const authOptions = {
   },
   // Bound the user-editable profile fields server-side (length + avatar scheme), and
   // run the first-admin bootstrap after a sign-up.
-  hooks: { before: validateProfile, after: bootstrapFirstAdmin },
+  hooks: { before: beforeHooks, after: afterHooks },
   // Throttle auth endpoints (per IP) to blunt brute-force and signup spam.
   rateLimit: { enabled: true, window: 60, max: 20 },
   // `satisfies` (not a `: BetterAuthOptions` annotation) so the plugin-augmented

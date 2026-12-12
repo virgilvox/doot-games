@@ -2,6 +2,8 @@ import type { DeriveSource, ScorePlayer } from '@doot-games/sdk'
 import { describe, expect, it } from 'vitest'
 import { storyChain } from '../../games/story-chain'
 import {
+  cleanLine,
+  typingLine,
   type ChainlineContent,
   type ChainlineInput,
   type ChainlineRecap,
@@ -22,6 +24,16 @@ function source(index: number, inputs: Map<string, unknown>): DeriveSource {
 }
 const m = (entries: Record<string, string>): Map<string, unknown> =>
   new Map(Object.entries(entries).map(([pid, text]) => [pid, { text }]))
+
+describe('chainline typing', () => {
+  it('keeps the space a player just typed (cleanLine on each keystroke ate it)', () => {
+    let v = ''
+    for (const ch of 'The cat sat') v = typingLine(v + ch)
+    expect(v).toBe('The cat sat')
+    expect(typingLine('a   b\n c ')).toBe('a b c ')
+    expect(cleanLine(typingLine('The cat sat '))).toBe('The cat sat')
+  })
+})
 
 describe('chainline assignContent (the rotation)', () => {
   it('hands each player their LEFT neighbor prior line (ring = sorted round-0 submitters)', () => {

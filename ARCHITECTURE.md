@@ -119,15 +119,17 @@ through the engine.
 /doot/<room>/round/index                 current round (0-based)
 /doot/<room>/round/state                 'ready' | 'open' | 'locked' | 'reveal'
 /doot/<room>/round/deadline              epoch ms (timed round) or null
+/doot/<room>/run                         this game's run id (new on every start / Play again)
 /doot/<room>/host/ping                   host liveness heartbeat
 /doot/<room>/control/driver              delegated co-host/MC pid ('' = none)
 /doot/<room>/control/command             a drive intent from the delegated player
 /doot/<room>/round/<i>/content           runtime-derived content (two-phase; overrides authored)
 /doot/<room>/round/<i>/content/<pid>     SECRET per-player content (hidden-role games)
+/doot/<room>/round/<i>/own/<pid>         { run, ids }: which judge-round options <pid> wrote
 /doot/<room>/round/<i>/answer            answer key, published ONLY at reveal
 /doot/<room>/round/<i>/reveal            public reveal summary (tallies, winner)
 /doot/<room>/results/summary             final results payload
-/doot/<room>/player/<pid>/profile        roster entry { name, joinedAtIndex } (everyone subscribes)
+/doot/<room>/player/<pid>/profile        roster entry { name, joinedAtIndex, run } (everyone subscribes)
 /doot/<room>/player/<pid>/ping           player heartbeat
 /doot/<room>/input/<i>/<pid>             a player's submission for round i
 /doot/<room>/media/<key>                 ephemeral image/drawing (TTL-scoped)
@@ -137,6 +139,13 @@ through the engine.
 The split between `patterns.allInputs` (host/viewer, `input/*/*`) and
 `patterns.inputsForPlayer` (a player, `input/*/<pid>`) is how the relay keeps one player
 from reading another's answers: a player only ever subscribes to its own input addresses.
+
+The run id exists because the relay keeps values for hours: a profile, an own-options list
+or a custom game's `/x/*` message from an EARLIER game in the same room still replays on
+subscribe. Profiles and own-option lists carry the run they were written in, and a reader
+ignores one from another run (a leftover profile's join index used to lock a returning
+player out of early rounds). Custom-flow games that need the same protection stamp their
+own per-game nonce on `/x/*` messages (Truth or Share, Call It, Circuit Cypher).
 
 ### 3.2 The room state machine (`state-machine.ts`)
 
@@ -190,6 +199,27 @@ it returns reactive refs (`phase`, `round`, `players`, `me`, `config`, `meta`, `
 (`loadGame`, `start`, `openVoting`, `lock`, `reveal`, `next`, `finish`, `setDriver`).
 
 ---
+
+### 3.6 A host reload
+
+The host tab keeps its room code, host token and lobby choices in `sessionStorage`
+(`useHostSession`), keyed per tab context (a draft from the editor and a stock game don't
+share one). On reload it rejoins the same room and, if the game was mid-round, resumes from
+the relay (`tryResumeMidGame`): phase, round, state, deadline and the run id are read back,
+and a host reloaded ON a reveal re-reads that round's summary. Both host pages build the
+loaded game through one composable, `useHostedGame`, which decides whether resume is safe:
+
+- Only games whose round content is fixed at load can resume. A game that derives or
+  assigns content at play time (two-phase judges, hidden roles, shared photos) starts over
+  in the lobby, because the derived content can't be rebuilt from the relay.
+- The config must be the SAME one: a fingerprint of it is saved with the lobby, and the
+  first build after a reload compares it. An edited draft no longer resumes into a game
+  that has different rounds.
+- A playlist (`SessionHostRoom`) also saves its leg, picks and running scores, and
+  restores them.
+
+Custom-flow games rebuild their own show from their retained `/x/*` values (the tier show,
+Truth or Share, Bingo, Call It) and fall back to a clean start if those never arrive.
 
 ## 4. The authoring contract (`packages/sdk/src/block.ts`)
 
@@ -368,9 +398,12 @@ interconnect, so it is worth tracing in full.
    flagship references a deck under the reserved `config.decks.pool` key; the game's
    `contentPool.fromRow` maps each deck row to the game's pool shape.
 3. **Serve.** On the play read (`GET /api/games/[id]?for=play`): `resolveDeckRefs` inlines any
-   library `{ref}` (respecting visibility), then `redactConfigForViewer` nulls answer fields and
-   answer-bearing deck columns for non-owners (`redactDecks` + `ContentPool.answerColumns`). The
-   owner keeps the full data so they can host and reveal.
+   library `{ref}` (respecting visibility) and the config is served WHOLE to whoever is hosting,
+   owner or not: a host must grade the room, and a redacted host scored every room 0 (room
+   Z2CP). Browsing/editing reads (no `?for=play`) still run `redactConfigForViewer`, which nulls
+   answer fields and answer-bearing deck columns for non-owners (`redactDecks` +
+   `ContentPool.answerColumns`). The rule lives in `configForReader` (games-repo, tested).
+   Answers stay off the RELAY until each round's reveal either way (invariant #3).
 4. **Host.** `HostRoom.resolveConfig()` sees the inline pool deck and re-runs `buildConfig` over
    `poolRowsFor(contentPool, deck)` (so the host still shuffles and picks how many to play);
    `resolveComposition` expands any field-bound/draw rounds to plain rounds. The engine only
@@ -422,7 +455,8 @@ database is touched only to build (step 1) and to fetch a saved config at host t
   decks private (a public deck is readable at `/api/decks/[id]`).
 - **Identity.** Derived from `(room, name)`; no account needed to host or play. Accounts gate
   only saving.
-- **Uploads.** Browser PUTs are presigned (no AWS creds client-side); MCP image re-hosting is
+- **Uploads.** Browser PUTs are presigned (no AWS creds client-side), valid for 5 minutes, with
+  the content type and exact byte size signed so the URL can't carry anything else; MCP image re-hosting is
   SSRF-guarded (https only, private IPs blocked, every redirect hop checked, 5 MB cap).
 - **Sandbox (future).** External URL-registered plugins run in a null-origin iframe behind the
   typed `plugin-bridge` postMessage RPC; they never see cookies, DB routes, or the raw relay.

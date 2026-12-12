@@ -43,6 +43,21 @@ describe('hivemind clusterAnswers', () => {
   })
 })
 
+describe('hivemind clusterAnswers folds accents and marks', () => {
+  it('puts "Café", "cafe" and "CAFE!" in one cluster', () => {
+    const clusters = clusterAnswers(
+      new Map<string, HivemindInput>([
+        ['A', { text: 'Café' }],
+        ['B', { text: 'cafe' }],
+        ['C', { text: 'CAFE!' }],
+        ['D', { text: 'ice-cream' }],
+      ]),
+    )
+    expect(clusters[0]?.pids.sort()).toEqual(['A', 'B', 'C'])
+    expect(clusters).toHaveLength(2)
+  })
+})
+
 describe('hivemind hivemindShare', () => {
   it('zeroes a lone answer and gives full for unanimity', () => {
     expect(hivemindShare(1, 4)).toBe(0)

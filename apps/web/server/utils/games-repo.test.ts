@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gameInputSchema } from './games-repo'
+import { configForReader, gameInputSchema } from './games-repo'
 
 // The save boundary validates with `gameInputSchema` and a plain Zod object STRIPS
 // unknown keys, so any new round/config field must be in the schema or it is silently
@@ -69,5 +69,46 @@ describe('gameInputSchema preserves authoring fields', () => {
 
   it('still rejects a config with no rounds', () => {
     expect(() => gameInputSchema.parse({ pluginId: 'x', config: { title: 'T', rounds: [] } })).toThrow()
+  })
+})
+
+// The answer-key policy for GET /api/games/:id. A non-owner HOST must get the keys
+// (room Z2CP graded 14 rounds against `correct: -1`); browsing/editing stays redacted.
+describe('configForReader', () => {
+  const config = {
+    title: 'Quiz',
+    rounds: [
+      {
+        block: 'guess',
+        content: {
+          prompt: 'Q',
+          options: [{ label: 'a' }, { label: 'b' }],
+          correct: 1,
+          revealImage: 'r.png',
+        },
+      },
+      { block: 'answer', content: { prompt: 'Q2', answers: ['paris'] } },
+    ],
+  } as never
+
+  const keys = (c: { rounds: Array<{ content: Record<string, unknown> }> }) =>
+    c.rounds.map((r) => r.content.correct ?? r.content.answers)
+
+  it('gives the owner the full config on every read', () => {
+    expect(
+      keys(configForReader(config, 'custom', { isOwner: true, forPlay: false }) as never),
+    ).toEqual([1, ['paris']])
+  })
+
+  it('gives a non-owner HOST the answer keys', () => {
+    expect(
+      keys(configForReader(config, 'custom', { isOwner: false, forPlay: true }) as never),
+    ).toEqual([1, ['paris']])
+  })
+
+  it('redacts a non-owner browsing or editing read', () => {
+    expect(
+      keys(configForReader(config, 'custom', { isOwner: false, forPlay: false }) as never),
+    ).toEqual([-1, []])
   })
 })

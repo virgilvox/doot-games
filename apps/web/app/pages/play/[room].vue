@@ -6,6 +6,10 @@ import { ref } from 'vue'
 const route = useRoute()
 const runtime = useRuntimeConfig()
 const roomCode = computed(() => String(route.params.room).toUpperCase())
+// The code the player actually submitted. The form's code field is editable (a stale
+// QR, a typo in the link), and joining the URL's code instead sent them to
+// "Can't find room" after the name/cap probe had checked the corrected one.
+const joinCode = ref('')
 const name = ref('')
 const joined = ref(false)
 const watching = ref(false)
@@ -33,13 +37,15 @@ function saveName(n: string): void {
 const savedName = ref(readSavedName())
 
 function onJoin(payload: { code: string; name: string }) {
+  joinCode.value = payload.code
   name.value = payload.name
   saveName(payload.name)
   joined.value = true
 }
 
 // "Just watch": join as audience (display-only, never counts toward the cap).
-function onWatch() {
+function onWatch(payload: { code: string }) {
+  joinCode.value = payload.code
   watching.value = true
 }
 
@@ -93,8 +99,8 @@ async function probeName(
 <template>
   <main class="play">
     <ClientOnly>
-      <AudienceRoom v-if="watching" :room="roomCode" />
-      <PlayerRoom v-else-if="joined" :room="roomCode" :name="name" />
+      <AudienceRoom v-if="watching" :room="joinCode || roomCode" />
+      <PlayerRoom v-else-if="joined" :room="joinCode || roomCode" :name="name" />
       <div v-else class="gate">
         <div class="panel card">
           <DootLogo :size="48" />

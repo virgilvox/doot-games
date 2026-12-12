@@ -14,7 +14,7 @@ import type { RelayValue } from '@doot-games/engine'
 import { injectDootRoom } from '@doot-games/engine/vue'
 import type { GameComposition, GamePlugin, StandardResults } from '@doot-games/sdk'
 import { ConfettiBurst, DButton, Icon, RoomTicket, RosterChips } from '@doot-games/ui'
-import { type Ref, computed, inject, onMounted, ref } from 'vue'
+import { type Ref, computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { CallitContent } from '../../blocks/callit/block'
 import GameResults from '../../runtime/GameResults.vue'
 import {
@@ -59,6 +59,12 @@ const names = new Map<string, string>()
 const board = ref<LeaderRow[]>([])
 const lastWinners = ref<string[]>([])
 const confetti = ref(false)
+// This game's nonce (see CallState.g): stamped on the call + board, echoed on picks.
+const gameId = ref('')
+const fromThisGame = (v: RelayValue): boolean => {
+  const g = (v as { g?: string | null } | null)?.g
+  return !g || !gameId.value || g === gameId.value
+}
 
 const rosterName = (pid: string) => room.players.value.find((p) => p.id === pid)?.name ?? names.get(pid) ?? 'Someone'
 const playable = computed(() => isPlayableSpec({ prompt: promptInput.value, options: options.value }))
@@ -73,6 +79,7 @@ const pickCount = computed(() => {
 
 function publishCall(extra: Partial<CallState> = {}) {
   const c: CallState = {
+    g: gameId.value,
     i: callIndex.value,
     phase: 'open',
     prompt: promptInput.value.trim(),
@@ -87,7 +94,7 @@ function publishCall(extra: Partial<CallState> = {}) {
 function publishBoard() {
   const roster = room.players.value.map((p) => ({ id: p.id, name: p.name }))
   board.value = callBoard(totals, names, roster)
-  room.publishExtra('board', { rows: board.value } as unknown as RelayValue)
+  room.publishExtra('board', { rows: board.value, g: gameId.value } as unknown as RelayValue)
 }
 
 // ── Compose helpers ──────────────────────────────────────────────────────────
@@ -140,9 +147,14 @@ function nextCall() {
 }
 
 function startGame() {
+  restored = true // a fresh game in this mount: nothing to pick back up
+  heldPicks.clear() // picks seen so far were left by an earlier game
+  gameId.value = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
   for (const p of room.players.value) names.set(p.id, p.name)
   room.host.start()
   fine.value = 'compose'
+  // Clear the previous game's last call, which phones would otherwise keep showing.
+  room.publishExtra('call', null)
   publishBoard()
 }
 function endGame() {
@@ -163,17 +175,84 @@ function playAgain() {
   if (typeof window !== 'undefined') window.location.reload()
 }
 
+// A phone locks a pick. Key: `pick/<i>/<pid>`. Accepted only while open.
+function onPick(v: RelayValue, key: string) {
+  const parts = key.split('/')
+  const i = Number(parts[1])
+  const pid = parts[2]
+  if (!pid || i !== callIndex.value || fine.value !== 'open') return
+  const choice = (v as { choice?: number } | null)?.choice
+  if (!Number.isInteger(choice) || (choice as number) < 0 || (choice as number) >= options.value.length) return
+  picks.set(pid, choice as number)
+  pickTick.value++
+}
+
+// ── Host reload ──────────────────────────────────────────────────────────────
+// The engine resumes the running round, but the call cursor and the running totals
+// lived here, so a reloaded host started over at call 1 with everyone on 0. Rebuild
+// from the host's own retained `board` (totals) and `call` (where the show was).
+let restored = false
+const heldPicks = new Map<string, RelayValue>()
+let retainedBoard: { rows?: LeaderRow[]; g?: string } | null = null
+let retainedCall: CallState | null = null
+function adopt(b: { rows?: LeaderRow[]; g?: string }, c: CallState | null) {
+  restored = true
+  gameId.value = b.g ?? ''
+  totals.clear()
+  for (const r of b.rows ?? []) {
+    names.set(r.id, r.name)
+    if (r.score) totals.set(r.id, r.score)
+  }
+  board.value = b.rows ?? []
+  if (c && c.g === b.g) {
+    callIndex.value = c.i
+    promptInput.value = c.prompt
+    options.value = [...c.options]
+    call.value = c
+    fine.value = c.phase === 'result' ? 'result' : c.phase === 'locked' ? 'locked' : 'open'
+  }
+  for (const [key, v] of heldPicks) if (fromThisGame(v)) onPick(v, key)
+  heldPicks.clear()
+}
+function tryRestore() {
+  if (restored || room.phase.value !== 'active' || !retainedBoard?.g) return
+  if (retainedCall && retainedCall.g === retainedBoard.g) adopt(retainedBoard, retainedCall)
+}
+let restoreTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  () => room.phase.value,
+  (ph) => {
+    tryRestore()
+    if (ph !== 'active' || restored || restoreTimer) return
+    // No call of this game retained: the host reloaded before the first call.
+    restoreTimer = setTimeout(() => {
+      if (!restored && room.phase.value === 'active' && retainedBoard) adopt(retainedBoard, null)
+    }, 2500)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => {
+  if (restoreTimer) clearTimeout(restoreTimer)
+})
+
 onMounted(() => {
-  // A phone locks a pick. Key: `pick/<i>/<pid>`. Accepted only while open.
+  room.onExtra('board', (v) => {
+    if (restored) return
+    retainedBoard = (v as { rows?: LeaderRow[]; g?: string } | null) ?? null
+    tryRestore()
+  })
+  room.onExtra('call', (v) => {
+    if (restored) return
+    retainedCall = (v as CallState | null) ?? null
+    tryRestore()
+  })
   room.onExtra('pick/*/*', (v, key) => {
-    const parts = key.split('/')
-    const i = Number(parts[1])
-    const pid = parts[2]
-    if (!pid || i !== callIndex.value || fine.value !== 'open') return
-    const choice = (v as { choice?: number } | null)?.choice
-    if (!Number.isInteger(choice) || (choice as number) < 0 || (choice as number) >= options.value.length) return
-    picks.set(pid, choice as number)
-    pickTick.value++
+    if (!fromThisGame(v)) return
+    if (!restored) {
+      heldPicks.set(key, v)
+      return
+    }
+    onPick(v, key)
   })
 })
 </script>

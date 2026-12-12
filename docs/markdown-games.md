@@ -51,7 +51,11 @@ Rules:
   `faker`). Mix in any order.
 - Inside a round, `key: value` lines set fields and `- item` lines add options /
   items / categories.
-- `timer:` is seconds, or `none` for no timer.
+- `timer:` is seconds (`30`, `30s`) or minutes and seconds (`1:30`), or `none` for no
+  timer. Anything else is ignored with a warning and the default applies.
+- In a choice list, only a trailing `(correct)` is a mark; any other text in parentheses
+  stays part of the choice (`- Leonardo da Vinci (1452)`, `- (none of the above)`). A
+  round with no mark, or more than one, uses the first and warns.
 - `image:` is an optional image URL shown with the prompt.
 
 ## Blocks
@@ -178,7 +182,7 @@ prompt: Rank these from best to worst
 ```
 
 ### `tier`: build one S-to-D board the whole room shares
-Fields: `prompt`, `image`, `timer` (default none), `tiers:` (pipe-separated band
+Fields: `prompt`, `image`, `timer` (seconds PER ITEM, default none), `tiers:` (pipe-separated band
 labels; default `S | A | B | C | D`), `scored: yes` (score players for matching the
 room), `hideboard: yes` (hide the forming consensus until the reveal). The items to
 place as `- ` (put a pipe and an image URL after a label for a per-item picture, e.g.
@@ -368,8 +372,11 @@ headers, e.g. `Capital City` → `capital_city`). Then on a round:
   correlated. An `image`-typed column (auto-detected from URLs) can fill an `image:` field.
 
 Deck-backed rounds are **single-block** for now (not the two-phase blocks). Answer columns
-(bound to a `guess` `correct`, `ballpark` `answer`, …) are withheld from non-owners just
-like any answer.
+(bound to a `guess` `correct`, `ballpark` `answer`, …) are handled like any answer: blanked
+when a non-owner browses or edits the game, served to whoever hosts it, and kept off the
+live relay until the reveal. A bound `correct` cell may be a 1-based option number or an
+option's text (a number is read first). A cell that matches neither leaves the round with
+no answer and the host lobby warns about it, so a typo in the sheet shows up before play.
 
 ```markdown
 ## deck capitals
@@ -382,7 +389,8 @@ prompt: What is the capital?
 draw: 2
 bind: prompt = capitals.country
 bind: image = capitals.flag
-- Paris (correct)
+bind: correct = capitals.capital
+- Paris
 - Tokyo
 - Berlin
 ```

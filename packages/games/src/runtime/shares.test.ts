@@ -1,5 +1,6 @@
 import type { GameComposition } from '@doot-games/sdk'
 import { describe, expect, it } from 'vitest'
+import { guessBlock } from '../blocks/guess/block'
 import { buildDeriveContent } from './derive'
 import { pickShare, shareValues } from './shares'
 
@@ -46,5 +47,39 @@ describe('buildDeriveContent fromShares (play-time variable)', () => {
 
   it('is a no-op for a round without fromShares (returns undefined for a plain block)', () => {
     expect(derive(0, () => new Map())).toBeUndefined()
+  })
+})
+
+// A scored round with a shared photo used to publish its AUTHORED content, answer
+// fields and all, at round start: `correct` and `revealImage` were on the relay
+// before the reveal (invariant #3). The relay copy is redacted now; the host keeps
+// the whole round locally for its own reveal picture and summary.
+describe('fromShares never publishes an answer key', () => {
+  const config: GameComposition = {
+    title: 'T',
+    rounds: [
+      { block: 'collect', content: { prompt: 'Share a photo', kind: 'photo' } },
+      {
+        block: 'guess',
+        content: { ...guessBlock.defaultContent(), prompt: 'Whose?', image: '', options: [{ label: 'A' }, { label: 'B' }], correct: 1, revealImage: 'secret.png' },
+        fromShares: { field: 'image', pick: 'first' },
+      },
+    ],
+  }
+  const p = { ...(plugin as object), blocks: [guessBlock] } as never
+  const out = buildDeriveContent(p, config, 'seed', () => [])(1, (i) =>
+    i === 0 ? new Map([['a', { media: 'data:img/a' }]]) : new Map(),
+  )
+
+  it('publishes the shared photo with the key stripped', () => {
+    const pub = out?.publish as { image: string; correct: number; revealImage: string }
+    expect(pub.image).toBe('data:img/a')
+    expect(pub.correct).toBe(-1)
+    expect(pub.revealImage).toBe('')
+  })
+
+  it('keeps the full round for the host only', () => {
+    const local = out?.local as { image: string; correct: number; revealImage: string }
+    expect(local).toMatchObject({ image: 'data:img/a', correct: 1, revealImage: 'secret.png' })
   })
 })

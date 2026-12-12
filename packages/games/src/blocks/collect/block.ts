@@ -41,7 +41,9 @@ export const collectBlock = defineBlock<CollectContent, CollectInput>({
   defaultContent: () => ({ prompt: 'Share a photo that fits the prompt!', kind: 'photo', timer: 60 }),
   defaultTimer: 60,
   timerOf: (c) => c.timer,
-  emptyInput: () => ({}),
+  // The same keys a real input has: the renderer rebuilds an input whose keys differ
+  // from a fresh one, so `{}` wiped a picked photo or typed line on every reconnect.
+  emptyInput: (c) => (c.kind === 'text' ? { text: '' } : { media: '' }),
   isComplete: (c, input) => (c.kind === 'text' ? !!input?.text?.trim() : !!input?.media),
   PlayerInput: CollectPlayer,
   HostDisplay: CollectHost,

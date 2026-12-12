@@ -170,9 +170,11 @@ describe('reindexAfterArrayEdit (options ↔ correct)', () => {
     expect(reindexAfterArrayEdit([a, b, c, d], [a, b, c], 0)).toBe(0)
   })
 
-  it('clamps into range when the correct option itself is removed', () => {
-    // correct = D (index 3). Remove D -> clamp to last valid index.
-    expect(reindexAfterArrayEdit([a, b, c, d], [a, b, c], 3)).toBe(2)
+  it('clears the mark when the correct option itself is removed', () => {
+    // correct = D (index 3). Remove D -> no answer (-1), not C by accident.
+    expect(reindexAfterArrayEdit([a, b, c, d], [a, b, c], 3)).toBe(-1)
+    // correct = B (index 1). Remove B -> no answer, not C (which slid into slot 1).
+    expect(reindexAfterArrayEdit([a, b, c, d], [a, c, d], 1)).toBe(-1)
   })
 
   it('keeps the index when the correct option is edited in place', () => {

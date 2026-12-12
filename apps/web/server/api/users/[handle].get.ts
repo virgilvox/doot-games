@@ -7,7 +7,13 @@
 export default defineEventHandler(async (event) => {
   const raw = getRouterParam(event, 'handle')
   if (!raw) throw createError({ statusCode: 400, statusMessage: 'Missing handle' })
-  const handle = decodeURIComponent(raw).replace(/^@/, '')
+  // A malformed escape (`%E0`) throws URIError; that is a bad request, not a 500.
+  let handle: string
+  try {
+    handle = decodeURIComponent(raw).replace(/^@/, '')
+  } catch {
+    throw createError({ statusCode: 400, statusMessage: 'Bad handle' })
+  }
   const profile = await getPublicProfileByHandle(handle)
   if (!profile) throw createError({ statusCode: 404, statusMessage: 'Profile not found' })
   const games = await listPublicGamesByOwner(profile.id)

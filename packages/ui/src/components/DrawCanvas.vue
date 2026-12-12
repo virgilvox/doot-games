@@ -92,10 +92,16 @@ function onUp() {
   emit('update:modelValue', { strokes: [...props.modelValue.strokes, finished] })
 }
 
+// Set on unmount. Mounting is async (the lazy import, then Pixi's init), and a round
+// change can unmount the canvas in between: the old code destroyed the half-initialised
+// app from onBeforeUnmount and then called `destroy` again on null when init resolved.
+let disposed = false
+
 onMounted(async () => {
   const { Application, Graphics } = await import('pixi.js')
-  app = new Application()
-  await app.init({
+  if (disposed) return
+  const pixi = new Application()
+  await pixi.init({
     width: BASE_WIDTH,
     height: Math.round(BASE_WIDTH * props.aspect),
     background: '#ffffff',
@@ -103,19 +109,19 @@ onMounted(async () => {
     resolution: Math.min(2, window.devicePixelRatio || 1),
     autoDensity: true,
   })
-  if (!hostEl.value) {
-    app.destroy(true)
-    app = null
+  if (disposed || !hostEl.value) {
+    pixi.destroy(true)
     return
   }
-  const canvas = app.canvas as HTMLCanvasElement
+  app = pixi
+  const canvas = pixi.canvas as HTMLCanvasElement
   canvas.style.width = '100%'
   canvas.style.height = 'auto'
   canvas.style.touchAction = 'none'
   canvas.style.display = 'block'
   hostEl.value.appendChild(canvas)
   gfx = new Graphics()
-  app.stage.addChild(gfx)
+  pixi.stage.addChild(gfx)
   canvas.addEventListener('pointerdown', onDown)
   canvas.addEventListener('pointermove', onMove)
   window.addEventListener('pointerup', onUp)
@@ -123,6 +129,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   window.removeEventListener('pointerup', onUp)
   if (app) {
     app.destroy(true, { children: true })

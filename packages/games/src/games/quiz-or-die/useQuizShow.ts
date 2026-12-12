@@ -677,7 +677,10 @@ export function useQuizShow() {
       return;
     }
 
-    const finalCats = content.value?.finalCats ?? [];
+    // A category with no correct option (a creator row whose `belong` matches none of
+    // its options) cannot be played: `rand([])` is undefined and the finale threw,
+    // stranding the show. Skip those rather than crash.
+    const finalCats = (content.value?.finalCats ?? []).filter((c) => c.opts.some((o) => o.ok));
     let racers = makeRacers(cast, alive).map((r) => withArt(r));
     let darkness = 0;
     villainOn.value = false;

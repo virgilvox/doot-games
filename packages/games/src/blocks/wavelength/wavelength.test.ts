@@ -122,3 +122,28 @@ describe('wavelength derive (guess) + aggregate', () => {
     expect(board.Ada).toBeGreaterThan(0) // the clue-giver scored from the room's reads
   })
 })
+
+describe('wavelength ignores a NaN guess', () => {
+  it('a NaN value neither completes a guess nor reaches the board', () => {
+    const guessing = { phase: 'guess', isGiver: false } as unknown as WavelengthContent
+    expect(wavelengthBlock.isComplete!(guessing, { value: Number.NaN })).toBe(false)
+    expect(wavelengthBlock.isComplete!(guessing, { value: 40 })).toBe(true)
+    const scored = scoreWavelength(80, new Map([['B', 80], ['C', Number.NaN]]))
+    expect(scored.perGuesser.has('C')).toBe(false)
+    expect(Number.isFinite(scored.clueGiverPoints)).toBe(true)
+
+    const answer = { clueGiverPid: 'A', target: 80 } satisfies WavelengthAnswer
+    const inputs = new Map<string, WavelengthInput>([
+      ['B', { value: 80 }],
+      ['C', { value: Number.NaN }],
+    ])
+    const ctx: BlockResultsContext<WavelengthContent, WavelengthInput> = {
+      rounds: [{ index: 0, content: { phase: 'guess', leftLabel: 'Cold', rightLabel: 'Hot', target: 80, item: 0, timer: 45 } }],
+      inputsFor: () => inputs,
+      answerFor: () => answer,
+      players,
+    }
+    const board = (wavelengthBlock.aggregate!(ctx).leaderboard ?? []).map((e) => e.score)
+    expect(board.every((s) => Number.isFinite(s))).toBe(true)
+  })
+})

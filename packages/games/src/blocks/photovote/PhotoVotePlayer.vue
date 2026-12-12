@@ -8,7 +8,14 @@ import { injectDootRoom } from '@doot-games/engine/vue'
 import { computed } from 'vue'
 import type { PhotoVoteContent, PhotoVoteInput } from './block'
 
-const props = defineProps<{ content: PhotoVoteContent; modelValue: PhotoVoteInput; disabled?: boolean }>()
+const props = defineProps<{
+  content: PhotoVoteContent
+  modelValue: PhotoVoteInput
+  disabled?: boolean
+  /** The option ids this player authored, from the host (hide by id). Absent from an
+   *  older host, in which case we fall back to matching their own submission. */
+  myOptionIds?: string[]
+}>()
 const emit = defineEmits<{ 'update:modelValue': [value: PhotoVoteInput] }>()
 
 const room = injectDootRoom()
@@ -17,7 +24,11 @@ const myMedia = computed(() => {
   const mine = prev >= 0 ? (room.inputFor(prev) as { media?: string } | undefined) : undefined
   return mine?.media ?? ''
 })
-const visible = computed(() => props.content.options.filter((o) => !myMedia.value || o.media !== myMedia.value))
+const visible = computed(() =>
+  props.myOptionIds
+    ? props.content.options.filter((o) => !props.myOptionIds!.includes(o.id))
+    : props.content.options.filter((o) => !myMedia.value || o.media !== myMedia.value),
+)
 
 function pick(id: string) {
   if (!props.disabled) emit('update:modelValue', { choice: id })

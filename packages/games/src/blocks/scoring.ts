@@ -29,11 +29,41 @@ export function roundMultiplier(roundIndex: number, roundCount: number): number 
 }
 
 /**
+ * The multiplier for the `ri`-th round inside a block's `aggregate`. Counts against
+ * the game's full number of this block's rounds (`totalRounds`) when the context has
+ * it: running standings pass only the rounds played so far, and counting those would
+ * double whichever round was revealed last instead of the real final round.
+ */
+export function aggregateMultiplier(ri: number, ctx: { rounds: readonly unknown[]; totalRounds?: number }): number {
+  return roundMultiplier(ri, Math.max(ctx.totalRounds ?? 0, ctx.rounds.length))
+}
+
+/** The same multiplier for one round's reveal, from its place among the game's
+ *  rounds of its block. 1 when the place is unknown (an editor preview). */
+export function revealMultiplier(ctx: { blockRound?: { position: number; count: number } }): number {
+  return ctx.blockRound ? roundMultiplier(ctx.blockRound.position, ctx.blockRound.count) : 1
+}
+
+/**
  * A unanimity bonus ("QUIPLASH!"): a flat reward when an option takes every vote
  * in a contested round (more than one voter). Zero otherwise.
  */
 export function sweepBonus(votes: number, totalVotes: number, bonus = 500): number {
   return totalVotes > 1 && votes === totalVotes ? bonus : 0
+}
+
+/** Every option level on the most votes, in tally order: a tie crowns them all,
+ *  since the vote-share score already pays them the same. Empty at zero votes. */
+export function topVoted(tallies: ReadonlyArray<{ id: string; votes: number }>): string[] {
+  const max = Math.max(0, ...tallies.map((t) => t.votes))
+  return max > 0 ? tallies.filter((t) => t.votes === max).map((t) => t.id) : []
+}
+
+/** Read the winners off a published vote-style reveal, falling back to the single
+ *  `winnerId` an older payload carries. */
+export function winnersOf(reveal: { winnerId?: string | null; winnerIds?: string[] } | null | undefined): string[] {
+  if (!reveal) return []
+  return reveal.winnerIds ?? (reveal.winnerId ? [reveal.winnerId] : [])
 }
 
 /** A participation floor so a contributor who drew no votes still scores a little. */

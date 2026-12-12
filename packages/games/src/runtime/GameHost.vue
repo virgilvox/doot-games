@@ -66,6 +66,9 @@ const autoAdvance = ref(true)
 // flagged words in the derived gallery before publish. Only meaningful for games
 // with free-text answers (quip/fill -> a vote gallery), so the picker is gated.
 const contentFilter = inject<Ref<FilterTier>>('dootContentFilter', ref('off'))
+// True when the host page restored this context's lobby choices (a reload after the
+// game left the lobby): the authored settings must not overwrite what the host chose.
+const lobbyRestored = inject<boolean>('dootLobbyRestored', false)
 const hasFreeTextGallery = computed(() => props.plugin.blocks.some((b) => b.kind === 'quip' || b.kind === 'fill'))
 function toggleCap(on: boolean) {
   playerCap.value = on ? 20 : null
@@ -188,11 +191,11 @@ const isPlayable = (r: { block: string }) => !getBlock(props.plugin, r.block)?.d
 const playableTotal = computed(() => rounds.value.filter(isPlayable).length)
 // Player-facing "how scoring works" lines, composed from the game's blocks.
 const scoringLines = computed(() => scoringSummary(props.plugin, config.value))
-// Rounds that will score nothing because their answer key is missing. Hosting a
-// saved game you do NOT own is the usual cause: the API strips every answer key
-// before serving it, including to the host, so the room plays a full quiz and
-// every single answer grades as wrong. It used to fail completely silently, which
-// is how room Z2CP got to the results screen with 14 questions and no winner.
+// Rounds that will score nothing because their answer key is missing (a deck
+// column that never resolved, a hand-edited config). The room would play a full
+// quiz and grade every answer wrong. It used to fail completely silently, which
+// is how room Z2CP got to the results screen with 14 questions and no winner
+// (that one was the API redacting the HOST read for non-owners, since fixed).
 const unscorable = computed(() =>
   config.value ? roundsMissingAnswerKey(props.plugin, config.value) : [],
 )
@@ -533,8 +536,10 @@ watch(
     }
     if (s.firstToJoinDrives !== undefined) firstToJoin.value = s.firstToJoinDrives
     if (s.playerCap != null) playerCap.value = s.playerCap
-    if (s.timers === false) timersOff.value = true
-    if (s.contentFilter) contentFilter.value = s.contentFilter
+    // Timers + filter shape the config the engine resumes; on a reload the host's own
+    // restored choice wins (seeding here flipped "timers back on" to untimed).
+    if (s.timers === false && !lobbyRestored) timersOff.value = true
+    if (s.contentFilter && !lobbyRestored) contentFilter.value = s.contentFilter
     if (s.teams && s.teams > 0) teamCount.value = s.teams
   },
   { immediate: true },
@@ -646,9 +651,9 @@ watch(
           <span>
             <b>{{ unscorable.length }} scored round{{ unscorable.length === 1 ? '' : 's' }} {{ unscorable.length === 1 ? 'has' : 'have' }} no answer key.</b>
             Everyone will be marked wrong and the final board will read 0. This
-            usually means you're signed in as someone other than the game's owner,
-            answers aren't sent to anyone else. Sign in as the owner, or make your
-            own copy, then host again.
+            usually means a round pulls its answer from a deck that didn't load
+            (deleted, or made private by its owner). Fix the round or its deck in
+            the editor, then host again.
           </span>
         </p>
         <details v-if="scoringLines.length" class="lobby-scoring">

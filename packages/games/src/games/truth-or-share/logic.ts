@@ -40,6 +40,9 @@ export type TurnPhase = 'pick' | 'mode' | 'prompt' | 'respond' | 'react' | 'resu
  *  only by the host's big screen), so the response only reaches the room when the
  *  host advances to `react` after the target chose to share it. */
 export interface TurnState {
+  /** This game's nonce (from the host's `setup`), echoed back on every phone input so
+   *  the host can tell this game's inputs from a previous game's in the same room. */
+  game?: string
   i: number
   total: number
   phase: TurnPhase

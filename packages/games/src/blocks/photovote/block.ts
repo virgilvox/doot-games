@@ -17,7 +17,7 @@ import {
   promptText,
   z,
 } from '@doot-games/sdk'
-import { pityPoints, roundMultiplier, sweepBonus, voteSharePoints } from '../scoring'
+import { aggregateMultiplier, pityPoints, sweepBonus, topVoted, voteSharePoints } from '../scoring'
 import { scaleReadTimer } from '../timing'
 import PhotoVoteHost from './PhotoVoteHost.vue'
 import PhotoVotePlayer from './PhotoVotePlayer.vue'
@@ -54,7 +54,10 @@ export interface PhotoVoteAnswer {
 export interface PhotoVoteRevealSummary {
   prompt: string
   tallies: Array<{ id: string; media: string; votes: number; author: string }>
+  /** The first winner, kept for older readers; null at zero votes. Prefer `winnerIds`. */
   winnerId: string | null
+  /** Every option tied on the most votes (empty at zero votes). */
+  winnerIds: string[]
 }
 
 function hasMedia(v: unknown): v is { media: string } {
@@ -133,7 +136,8 @@ export const photoVoteBlock = defineBlock<PhotoVoteContent, PhotoVoteInput>({
       author: nameOf(authors[o.id] ?? ''),
     }))
     tallies.sort((a, b) => b.votes - a.votes)
-    return { prompt: ctx.content.prompt, tallies, winnerId: tallies[0]?.votes ? tallies[0].id : null }
+    const winnerIds = topVoted(tallies)
+    return { prompt: ctx.content.prompt, tallies, winnerId: winnerIds[0] ?? null, winnerIds }
   },
 
   aggregate: (ctx: BlockResultsContext<PhotoVoteContent, PhotoVoteInput>): ResultsFragment => {
@@ -151,7 +155,7 @@ export const photoVoteBlock = defineBlock<PhotoVoteContent, PhotoVoteInput>({
       const inputs = ctx.inputsFor(round.index)
       const counts = tally(round.content.options, inputs, authors)
       const total = [...counts.values()].reduce((a, b) => a + b, 0)
-      const mult = roundMultiplier(ri, ctx.rounds.length)
+      const mult = aggregateMultiplier(ri, ctx)
       for (const opt of round.content.options) {
         const pid = authors[opt.id]
         if (!pid) continue

@@ -19,6 +19,8 @@ interface EditableGame {
   pluginId: string
   themeId: string
   visibility: 'private' | 'unlisted' | 'public'
+  /** Set when an admin took the game down: the owner can't publish above it. */
+  visibilityCap?: 'private' | 'unlisted' | 'public' | null
   description: string | null
   tags: string[]
   coverImage: string | null
@@ -39,8 +41,12 @@ if (!plugin) throw createError({ statusCode: 404, statusMessage: `Unknown game t
 
 // Edit in place (PUT) only when the viewer owns the loaded game; a loaded game
 // the viewer doesn't own is a fork (saves as a new game, POST).
-const editId = computed(() => (source && props.canEdit ? source.id : null))
-const isFork = computed(() => !!source && !props.canEdit)
+// Once a new game (or a fork) has been POSTed, it IS the viewer's game: later saves
+// PUT to it. Without this, Save then Publish created two copies, and the first
+// share link pointed at the stale one.
+const createdId = ref<string | null>(null)
+const editId = computed(() => (source && props.canEdit ? source.id : createdId.value))
+const isFork = computed(() => !!source && !props.canEdit && !createdId.value)
 
 // Seed from the loaded game, or the type's default composition (deep-cloned).
 const config = reactive<GameComposition>(structuredClone(toRaw(source?.config ?? plugin.defaultConfig)))
@@ -67,6 +73,11 @@ const VISIBILITY_NOTE: Record<'private' | 'unlisted' | 'public', string> = {
   public: 'Public: anyone can play it and it is listed on Explore for others to find.',
 }
 const visibilityNote = computed(() => VISIBILITY_NOTE[visibility.value])
+// An admin takedown caps the visibility the owner may pick (the server enforces it;
+// this just says so instead of letting a save silently come back lower).
+const VIS_RANK = { private: 0, unlisted: 1, public: 2 } as const
+const visCap = computed(() => (editId.value && source?.id === editId.value ? (source?.visibilityCap ?? null) : null))
+const visBlocked = (v: 'private' | 'unlisted' | 'public') => !!visCap.value && VIS_RANK[v] > VIS_RANK[visCap.value]
 
 // Image uploads need object storage configured AND a signed-in author (the
 // presign route is session-gated). Rather than show an Upload button that 401s
@@ -316,6 +327,24 @@ function roundError(inst: RoundInstance, i: number): string {
     const path = first?.path.join('.')
     return path ? `${path}: ${first?.message}` : (first?.message ?? 'Invalid')
   }
+  // A round still pulling from a deck that was removed would play its placeholder rows.
+  const used = [inst.pool?.deck, ...Object.values(inst.bindings ?? {}).map((b) => b.deck)]
+  const gone = used.find((d) => d && !(config.decks && d in config.decks))
+  if (gone) return `This round pulls from the deck "${gone}", which is no longer in this game. Pick another deck or stop pulling from one.`
+  // A round filled from a collect round's shares needs that collect round ABOVE it: a
+  // reorder or a delete can leave it pointing at a later round or a non-collect one,
+  // and then it plays with its placeholder picture.
+  if (inst.fromShares) {
+    const src = inst.fromShares.from ?? i - 1
+    if (src < 0 || src >= i) return 'This round shows a photo from a Collect round that now comes after it. Move the Collect round back above it.'
+    if (config.rounds[src]?.block !== 'collect') return 'This round shows a photo from a Collect round, but the round it points at is not one. Turn the shared photo off and on again to re-pick.'
+  }
+  // A round with an answer key needs one: deleting the marked option clears it (a deck
+  // binding or pool may fill it at play time instead).
+  const correct = (inst.content as { correct?: unknown } | null)?.correct
+  if (typeof correct === 'number' && correct < 0 && !inst.pool && !inst.bindings?.correct) {
+    return 'Pick the right answer.'
+  }
   // A judge round (Vote/Split) needs an earlier round to build its options from.
   if (block.derive) {
     const src = sourceIndexFor(i)
@@ -327,6 +356,11 @@ function roundError(inst: RoundInstance, i: number): string {
     if (src >= i) {
       return 'This round builds on a round that now comes after it. Move it back above this round.'
     }
+    // The source must be something this judge can build from: deleting a writing
+    // round re-binds its vote to whatever is now above it (a Guess plays an empty vote).
+    const srcInst = config.rounds[src]!
+    const mismatch = judgeSourceError(inst.block, { block: blockFor(srcInst), content: srcInst.content })
+    if (mismatch) return mismatch
   }
   return ''
 }
@@ -870,6 +904,12 @@ function importMarkdown() {
     config.decks = parsed.decks
     clearPreviews()
     selected.value = 0
+    // The spec header's game details, which MCP saves already honour.
+    if (parsed.description !== undefined) description.value = parsed.description
+    if (parsed.tags) tagsText.value = parsed.tags.join(', ')
+    if (parsed.coverImage !== undefined) coverImage.value = parsed.coverImage
+    if (parsed.forkable !== undefined) forkable.value = parsed.forkable
+    if (parsed.visibility && !visBlocked(parsed.visibility)) visibility.value = parsed.visibility
   }
   importWarnings.value = [
     ...parsed.warnings,
@@ -887,9 +927,14 @@ function hostGame() {
   // edited the config it holds nested Vue reactive proxies that toRaw only unwraps
   // at the top level, and structuredClone throws on them ("could not be cloned").
   // GameComposition is pure JSON data (it is persisted as JSON), so this is exact.
-  draft.value = { pluginId, config: JSON.parse(JSON.stringify(config)), themeId: themeId.value }
+  // Linked library decks go across RESOLVED (as the preview shows them): the host page
+  // can't fetch a `{ ref }` for a draft, so it played the authored placeholder rows.
+  const handoff = { ...config, decks: config.decks ? previewDecks.value : config.decks }
+  draft.value = { pluginId, config: JSON.parse(JSON.stringify(handoff)), themeId: themeId.value }
   dirty.value = false // the work is preserved in the (now persisted) draft
-  router.push(`/host/${pluginId}`)
+  // `?draft=1` marks this as the editor hand-off; a bare /host/<type> (discovery,
+  // the game page) must host the stock game, not whatever was edited last in this tab.
+  router.push(`/host/${pluginId}?draft=1`)
 }
 
 // Save the composition to the durable store, then surface a shareable link.
@@ -919,15 +964,23 @@ async function saveGame() {
   }
   saving.value = true
   saveError.value = ''
+  // What this save sends. An edit made while it is in flight is NOT in it, so it must
+  // leave the editor dirty (it used to be marked saved and lost on a reload).
+  const sent = editKey()
   try {
+    let id: string
     if (editId.value) {
       await $fetch(`/api/games/${editId.value}`, { method: 'PUT', body: buildBody() })
-      savedId.value = editId.value
+      id = editId.value
     } else {
       const res = await $fetch<{ id: string }>('/api/games', { method: 'POST', body: buildBody() })
-      savedId.value = res.id
+      createdId.value = res.id
+      id = res.id
     }
-    dirty.value = false
+    if (editKey() === sent) {
+      savedId.value = id
+      dirty.value = false
+    }
   } catch (e) {
     saveError.value = (e as { statusMessage?: string })?.statusMessage ?? 'Could not save the game.'
   } finally {
@@ -938,8 +991,11 @@ const shareUrl = computed(() => (savedId.value ? `/g/${savedId.value}` : ''))
 // Editing invalidates the "saved" indicator and marks the editor dirty so we can
 // warn before the page is unloaded with unsaved work.
 const dirty = ref(false)
+function editKey(): string {
+  return `${JSON.stringify(config)}|${description.value}|${tagsText.value}|${coverImage.value}|${visibility.value}|${forkable.value}|${themeId.value}`
+}
 watch(
-  () => `${JSON.stringify(config)}|${description.value}|${tagsText.value}|${coverImage.value}|${visibility.value}|${forkable.value}|${themeId.value}`,
+  editKey,
   () => {
     savedId.value = null
     dirty.value = true
@@ -1395,12 +1451,15 @@ onScopeDispose(() => {
             <template v-if="!savedId">
               <p class="ed-pub-lead">Who can find and play it? You can change this any time.</p>
               <div class="ed-vis-cards">
-                <label v-for="o in VIS_OPTIONS" :key="o.id" class="ed-vis-card" :class="{ on: pendingVis === o.id }">
-                  <input type="radio" name="ed-vis" :value="o.id" v-model="pendingVis" />
+                <label v-for="o in VIS_OPTIONS" :key="o.id" class="ed-vis-card" :class="{ on: pendingVis === o.id, off: visBlocked(o.id) }">
+                  <input type="radio" name="ed-vis" :value="o.id" v-model="pendingVis" :disabled="visBlocked(o.id)" />
                   <span class="ed-vis-name">{{ o.name }}</span>
                   <span class="ed-vis-desc">{{ o.desc }}</span>
                 </label>
               </div>
+              <p v-if="visCap" class="ed-note" role="note">
+                A moderator limited who can see this game. Contact support if you think that's a mistake.
+              </p>
               <label class="ed-remix-row">
                 <input type="checkbox" v-model="pendingForkable" />
                 <span><b>Let others remix it.</b> They can copy your game and change it to make their own version.</span>
@@ -2477,6 +2536,10 @@ onScopeDispose(() => {
 .ed-vis-card.on {
   border-color: var(--primary);
   background: color-mix(in srgb, var(--primary) 7%, var(--surface));
+}
+.ed-vis-card.off {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .ed-vis-card input {
   grid-row: 1 / 3;

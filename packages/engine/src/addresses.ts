@@ -18,6 +18,10 @@ export const addr = {
   roundIndex: (room: string) => `${roomBase(room)}/round/index`,
   roundState: (room: string) => `${roomBase(room)}/round/state`,
   roundDeadline: (room: string) => `${roomBase(room)}/round/deadline`,
+  /** This game's run id, minted by the host on every start / Play again. Profiles
+   *  carry the run they were published in, so a profile left over from an earlier
+   *  game in the same room is recognisable as such (its join index means nothing now). */
+  run: (room: string) => `${roomBase(room)}/run`,
   /** Host liveness heartbeat. An EVENT, never stored: arrival is the signal, so
    *  there is no timestamp to compare between machines and nothing left behind. */
   hostPing: (room: string) => `${roomBase(room)}/host/ping`,
@@ -54,6 +58,13 @@ export const addr = {
    *  same accepted trade-off as soft two-phase anonymity; fine for casual play. */
   roundContentForPlayer: (room: string, i: number, pid: string) =>
     `${roomBase(room)}/round/${i}/content/${pid}`,
+  /** The option ids THIS player authored in a derived (judge) round, `{ run, ids }`,
+   *  so their phone hides their own entry by id. Matching by text failed whenever the
+   *  published text differed from what they typed (the content filter masked it, or
+   *  Fib Finder dropped a lie that equalled the truth and the phone hid the TRUTH).
+   *  Soft secrecy, like the input addresses, which already pair text with a pid. */
+  roundOwnForPlayer: (room: string, i: number, pid: string) =>
+    `${roomBase(room)}/round/${i}/own/${pid}`,
   resultsSummary: (room: string) => `${roomBase(room)}/results/summary`,
   /** Running standings (cumulative scores through the revealed rounds), published
    *  by the host after each reveal so phones + the big screen can show a between-
@@ -112,6 +123,8 @@ export const patterns = {
    *  a single-segment wildcard, so it never collides with the shared round-content
    *  subscription (which has no trailing player segment). */
   myRoundContent: (room: string, pid: string) => `${roomBase(room)}/round/*/content/${pid}`,
+  /** This player's own authored-option ids across rounds. */
+  myRoundOwn: (room: string, pid: string) => `${roomBase(room)}/round/*/own/${pid}`,
 } as const
 
 /**
@@ -144,6 +157,15 @@ export function parseRoundContentForPlayer(address: string): { roundIndex: numbe
   const roundIndex = Number.parseInt(parts[4], 10)
   if (Number.isNaN(roundIndex)) return null
   return { roundIndex, pid: parts[6] }
+}
+
+/** Extract the round index from a `/round/<i>/own/<pid>` address, or null. */
+export function parseRoundOwnForPlayer(address: string): number | null {
+  const parts = address.split('/')
+  if (parts[3] !== 'round' || parts[5] !== 'own' || parts[4] === undefined || !parts[6])
+    return null
+  const roundIndex = Number.parseInt(parts[4], 10)
+  return Number.isNaN(roundIndex) ? null : roundIndex
 }
 
 /** Extract `{ roundIndex, pid }` from an `/input/<i>/<pid>` address. */

@@ -3,8 +3,7 @@
  *  highlighted + their score. Recomputed from the player's own guesses + the
  *  published board (the same tolerant matcher the host scored with). */
 import { computed } from 'vue'
-import { matchAnswer } from '../text-match'
-import type { SurveyAnswer, SurveyContent, SurveyInput } from './logic'
+import { type SurveyAnswer, type SurveyContent, type SurveyInput, surveyMatches } from './logic'
 
 interface Reveal {
   answers: SurveyAnswer[]
@@ -13,16 +12,8 @@ interface Reveal {
 const props = defineProps<{ content: SurveyContent; myInput?: SurveyInput | null; reveal?: Reveal | null }>()
 
 const board = computed(() => props.reveal?.answers ?? [])
-const myHits = computed(() => {
-  const matched = new Set<number>()
-  for (const g of props.myInput?.guesses ?? []) {
-    const t = (g ?? '').trim()
-    if (!t) continue
-    const idx = board.value.findIndex((a) => matchAnswer(t, [a.text], { fuzzy: true }))
-    if (idx >= 0) matched.add(idx)
-  }
-  return matched
-})
+// The same matcher (and guess limit) the host scored with, so this agrees with the board.
+const myHits = computed(() => surveyMatches(board.value, props.myInput?.guesses, props.content.guessCount))
 const total = computed(() => [...myHits.value].reduce((s, i) => s + (board.value[i]?.points ?? 0), 0))
 </script>
 
@@ -31,11 +22,15 @@ const total = computed(() => [...myHits.value].reduce((s, i) => s + (board.value
     <h2>You scored {{ total }}</h2>
     <ol class="board">
       <li v-for="(a, i) in board" :key="i" :class="{ mine: myHits.has(i) }">
-        <span class="btext">{{ a.text }}</span>
+        <span class="btext">
+          <span v-if="myHits.has(i)" class="tick" aria-hidden="true">&#10003;</span>
+          {{ a.text }}
+          <span v-if="myHits.has(i)" class="sr-only">(you found this)</span>
+        </span>
         <span class="bpts mono">{{ a.points }}</span>
       </li>
     </ol>
-    <p class="foot">Your matches are highlighted.</p>
+    <p class="foot">Your matches have a tick.</p>
   </div>
 </template>
 
@@ -79,6 +74,10 @@ const total = computed(() => [...myHits.value].reduce((s, i) => s + (board.value
 .btext {
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+.tick {
+  color: var(--c5);
+  font-weight: 800;
 }
 .bpts {
   font-weight: 800;

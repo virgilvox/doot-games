@@ -101,7 +101,7 @@ function vote(choice: 'a' | 'b') {
   if (!b || b.view !== 'vote') return
   if ((choice === 'a' && amLeft.value) || (choice === 'b' && amRight.value)) return
   myVote.value = choice
-  room.publishExtra(`vote/${b.i}/${myId.value}`, { choice })
+  room.publishExtra(`vote/${b.i}/${myId.value}`, { choice, g: b.g ?? null })
 }
 
 // ── Co-host / MC drive controls ────────────────────────────────────────────
@@ -140,7 +140,7 @@ function cheer() {
   if (t - lastCheer < 320) return
   lastCheer = t
   cheerCount.value++
-  room.publishExtra(`cheer/${b.i}/${myId.value}`, { side })
+  room.publishExtra(`cheer/${b.i}/${myId.value}`, { side, g: b.g ?? null })
 }
 watch([() => battle.value?.i, () => battle.value?.view, () => battle.value?.performing], () => {
   cheerCount.value = 0

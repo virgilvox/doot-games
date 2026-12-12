@@ -46,6 +46,9 @@ export const games = sqliteTable('games', {
   lastPlayedAt: integer('last_played_at'),
   /** Admin curation flag: a featured game an admin has chosen to spotlight. */
   featured: integer('featured', { mode: 'boolean' }).notNull().default(false),
+  /** Admin takedown cap: the highest visibility the OWNER may set, or null (see
+   *  utils/moderation.ts). */
+  visibilityCap: text('visibility_cap'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })
@@ -76,6 +79,8 @@ export const decks = sqliteTable('decks', {
   visibility: text('visibility').notNull().default('private'),
   /** Whether others may copy this deck into their own library. */
   remixable: integer('remixable', { mode: 'boolean' }).notNull().default(false),
+  /** Admin takedown cap (see `games.visibilityCap`). */
+  visibilityCap: text('visibility_cap'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 })
@@ -221,6 +226,7 @@ async function ensureSchema(c: Client): Promise<void> {
     'ALTER TABLE games ADD COLUMN play_count INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE games ADD COLUMN last_played_at INTEGER',
     'ALTER TABLE games ADD COLUMN featured INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE games ADD COLUMN visibility_cap TEXT',
   ]) {
     await runAdditive('app-schema', exec, ddl)
   }
@@ -258,6 +264,7 @@ async function ensureSchema(c: Client): Promise<void> {
   // must come AFTER the CREATE above: on a fresh database it would otherwise run
   // against a table that doesn't exist yet.
   await runAdditive('app-schema', exec, 'ALTER TABLE decks ADD COLUMN game TEXT')
+  await runAdditive('app-schema', exec, 'ALTER TABLE decks ADD COLUMN visibility_cap TEXT')
   await c.execute('CREATE INDEX IF NOT EXISTS decks_owner_idx ON decks(owner_id)')
   await c.execute('CREATE INDEX IF NOT EXISTS decks_visibility_idx ON decks(visibility)')
   // Session lineups ("playlists"): an ordered list of game ids played back to back.

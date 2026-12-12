@@ -13,4 +13,9 @@ export interface TierShow {
   /** Voting deadline (epoch ms), or null when untimed / paused. */
   deadline: number | null
   paused: boolean
+  /** The round this show belongs to (a game can hold several tier rounds), so a
+   *  reloaded host only resumes its own show. Absent on values from older hosts. */
+  round?: number
+  /** Time left on a paused item, so a reload keeps the pause honest. */
+  pausedMs?: number
 }

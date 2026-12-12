@@ -15,7 +15,12 @@ Two sources (`apps/web/server/utils/admin.ts`):
 2. **`DOOT_ADMIN_EMAILS`** - an optional comma-separated env allowlist override. It
    always grants admin to those emails (with no DB write, so the owner can't be locked
    out, and is immune to bans), and it tells the bootstrap WHICH account to promote when
-   more than one already exists (precise operator control).
+   more than one already exists (precise operator control). **Only a VERIFIED email
+   counts.** Without that, anyone who signed up first with a listed address that had not
+   registered yet became admin. Sign-up does no email verification, so an account is
+   verified by completing a password reset (the emailed link proves the inbox), which
+   sets `emailVerified` and re-runs the bootstrap. On a fresh deployment: sign up with
+   the listed address, then use "Forgot password" once.
 
 Promotions after that are made from the console (stored as `user.role='admin'`).
 
@@ -31,8 +36,9 @@ never grant access. Authorization is enforced on the server, always.
 
 - If the marker is set -> do nothing (already bootstrapped).
 - Else if any account is already an admin -> just set the marker; never auto-promote.
-- Else promote a target and set the marker: the earliest account whose email is in
-  `DOOT_ADMIN_EMAILS` if set, otherwise the single earliest-created account.
+- Else promote a target and set the marker: the earliest VERIFIED account whose email is
+  in `DOOT_ADMIN_EMAILS` if set (nothing yet if none is verified; the marker stays unset),
+  otherwise the single earliest-created account.
 - If there are no accounts yet -> do nothing (the next sign-up gets the chance).
 
 Because the marker persists, it never fires twice, even if that admin is later demoted
@@ -81,7 +87,8 @@ it's local-only and never exists in production.
 `games.play_count` and `games.last_played_at` are durable historical stats (allowed by
 PRD §1), not live room state. The host pings `POST /api/games/[id]/play` once when a
 saved game's room actually starts (leaves the lobby), best-effort and fire-and-forget;
-templates and abandoned lobbies don't count. The per-IP write rate limit bounds abuse.
+templates and abandoned lobbies don't count. A PRIVATE game only counts when its signed-in
+owner hosts it, since the ping needs no account. The per-IP write rate limit bounds abuse.
 
 ## Featuring games
 
@@ -95,7 +102,18 @@ unlisted game is harmless: it only surfaces once the game is public/listed.
 
 Suspending a user sets `user.banned = 1` (+ reason). `server/middleware/ban-guard.ts`
 then blocks that account from the entire content-write surface (`/api/games`,
-`/api/decks`, `/api/uploads` writes) with a 403 that surfaces the reason. Anonymous
+`/api/decks`, `/api/playlists`, `/api/uploads` writes) with a 403 that surfaces the
+reason. The same check covers the MCP write tools (`/mcp`) and better-auth's
+`/update-user`. A ban also ends every session and Connect-with-Claude token at once
+(`endAllAccess`), so nothing already signed in keeps working.
+
+## Moderation: takedowns stick
+
+Hiding a game or deck from the console also sets its `visibility_cap`. The owner can still
+edit it, but no write (editor, API PATCH/PUT, MCP `set_game_meta`) can make it more visible
+than the cap (`server/utils/moderation.ts`); the editor greys out the blocked choices and
+says a moderator limited it. Setting it back to public from the console clears the cap;
+any other console change becomes the new cap. Anonymous
 hosting/playing need no account, so they are out of scope by design; moderation targets
 saved content and accounts.
 

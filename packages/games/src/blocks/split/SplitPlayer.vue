@@ -16,23 +16,32 @@ const props = defineProps<{
   disabled?: boolean
   /** This player's own submission rendered to votable text (from the renderer). */
   myMakeText?: string
+  /** The option ids this player authored, from the host (hide by id). Absent from an
+   *  older host, in which case we fall back to matching their own submission. */
+  myOptionIds?: string[]
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: SplitInput] }>()
 
 const votes = computed(() => props.modelValue.votes ?? {})
-const ownId = computed(() => {
+const ownIds = computed<string[]>(() => {
+  if (props.myOptionIds) return props.myOptionIds
   const mine = props.myMakeText?.trim()
-  if (!mine) return null
-  return props.content.scenarios.find((s) => s.text.trim() === mine)?.id ?? null
+  if (!mine) return []
+  const id = props.content.scenarios.find((s) => s.text.trim() === mine)?.id
+  return id ? [id] : []
 })
-const visible = computed(() => props.content.scenarios.filter((s) => s.id !== ownId.value))
-// Pre-fill the hidden own scenario so `isComplete` (a vote on every scenario) is
+const visible = computed(() => props.content.scenarios.filter((s) => !ownIds.value.includes(s.id)))
+// Pre-fill the hidden own scenario(s) so `isComplete` (a vote on every scenario) is
 // still satisfied. The value is arbitrary: the author's own vote never scores.
 watch(
-  [ownId, votes],
+  [ownIds, votes],
   () => {
-    const id = ownId.value
-    if (id && votes.value[id] == null) emit('update:modelValue', { votes: { ...votes.value, [id]: 'no' } })
+    const missing = ownIds.value.filter((id) => votes.value[id] == null && props.content.scenarios.some((s) => s.id === id))
+    if (missing.length) {
+      const next = { ...votes.value }
+      for (const id of missing) next[id] = 'no'
+      emit('update:modelValue', { votes: next })
+    }
   },
   { immediate: true },
 )

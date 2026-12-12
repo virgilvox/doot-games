@@ -7,6 +7,7 @@
  */
 import type { RoundState } from '@doot-games/engine'
 import { injectDootRoom } from '@doot-games/engine/vue'
+import { Icon } from '@doot-games/ui'
 import { computed } from 'vue'
 import type { BallparkContent, BallparkInput, BallparkRevealSummary } from './block'
 
@@ -37,6 +38,12 @@ function pct(value: number): number {
   if (!s) return 50
   return Math.min(100, Math.max(0, ((value - s.lo) / span.value) * 100))
 }
+// Everyone tied for closest is crowned (each scored the closest bonus). An older
+// payload carries only the single `closestPid`.
+const closest = computed(() => {
+  const s = summary.value
+  return new Set(s?.closestPids ?? (s?.closestPid ? [s.closestPid] : []))
+})
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
 </script>
 
@@ -65,11 +72,14 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
           v-for="m in summary.marks"
           :key="m.pid"
           class="mark"
-          :class="{ closest: m.pid === summary.closestPid }"
+          :class="{ closest: closest.has(m.pid) }"
           :style="{ left: `${pct(m.value)}%` }"
         >
           <span class="tick" />
-          <span class="tag">{{ m.name }} <b class="mono">{{ fmt(m.value) }}</b></span>
+          <span class="tag">
+            <template v-if="closest.has(m.pid)"><Icon name="crown" :size="13" /><span class="sr-only">Closest guess:</span></template>
+            {{ m.name }} <b class="mono">{{ fmt(m.value) }}</b>
+          </span>
         </div>
       </div>
       <p v-if="!summary.marks.length" class="hint">No guesses this round.</p>

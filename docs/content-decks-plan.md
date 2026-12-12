@@ -159,9 +159,11 @@ then **nulls those cells** in the served `config.decks` and applies the existing
 per-round rules to resolved/inline content. A `catalog.test.ts` case asserts every
 answer-bearing binding strips its deck column (mirroring the round-redaction test).
 
-This reuses the *existing* host-vs-viewer model verified in code: the owner host gets
-the full config (answers intact, withheld at reveal); a non-owner gets the redacted
-config (answer columns blanked) — no new model, no new endpoint.
+This reuses the *existing* host-vs-viewer model verified in code: any HOST read
+(`?for=play`) gets the full config (answers intact, withheld from the relay until the
+reveal); a non-owner browsing or editing gets the redacted config (answer columns
+blanked). (Originally the host read was redacted for non-owners too; that scored every
+non-owner-hosted room 0 and was changed.)
 
 **Order with references**: the serve step first **resolves `{ ref }` → inline** (loading
 the owner's library deck), then applies this binding-aware column redaction to all inline

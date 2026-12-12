@@ -12,7 +12,7 @@
 import { assertNotBanned } from '../utils/admin'
 import { optionalUser } from '../utils/session'
 
-const GUARDED = ['/api/games', '/api/decks', '/api/uploads']
+const GUARDED = ['/api/games', '/api/decks', '/api/playlists', '/api/uploads']
 
 export default defineEventHandler(async (event) => {
   const method = event.method

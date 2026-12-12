@@ -16,7 +16,10 @@ export function useImageUpload(): ImageUploader {
       uploadUrl: string
       publicUrl: string
       headers: Record<string, string>
-    }>('/api/uploads/presign', { method: 'POST', body: { contentType: file.type } })
+    }>('/api/uploads/presign', {
+      method: 'POST',
+      body: { contentType: file.type, size: file.size },
+    })
 
     const res = await fetch(uploadUrl, { method: 'PUT', headers, body: file })
     if (!res.ok) {

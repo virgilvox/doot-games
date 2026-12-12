@@ -24,7 +24,7 @@ import type { RelayValue } from '@doot-games/engine'
 import { injectDootRoom } from '@doot-games/engine/vue'
 import type { GameComposition, GamePlugin, StandardResults } from '@doot-games/sdk'
 import { ConfettiBurst, DButton, Icon, RoomTicket, RosterChips } from '@doot-games/ui'
-import { type Ref, computed, inject, onMounted, ref } from 'vue'
+import { type Ref, computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { SpotlightContent } from '../../blocks/spotlight/block'
 import GameResults from '../../runtime/GameResults.vue'
 import {
@@ -41,7 +41,9 @@ import {
   scoreTurn,
 } from './logic'
 
-defineProps<{ plugin: GamePlugin }>()
+const props = defineProps<{ plugin: GamePlugin }>()
+// The picker needs someone to put on the spot: start at the manifest's minimum.
+const minPlayers = props.plugin.manifest.minPlayers ?? 2
 const room = injectDootRoom()
 
 const config = computed<GameComposition | null>(() => (room.config.value as unknown as GameComposition) ?? null)
@@ -89,6 +91,14 @@ const pendingPhoto = ref<string | null>(null)
 const reactionsByPid = new Map<string, ReactionKind>()
 const reactionTick = ref(0)
 const confetti = ref(false)
+// This game's nonce. It rides the `setup` and every published turn, and phones echo it
+// back as `g` on their inputs, so an input an EARLIER game left on the relay in this
+// room is ignored instead of driving this one (a reload replays retained inputs).
+const gameId = ref('')
+const fromThisGame = (v: RelayValue): boolean => {
+  const g = (v as { g?: string | null } | null)?.g
+  return !g || !gameId.value || g === gameId.value
+}
 
 const phase = computed(() => turn.value?.phase ?? null)
 const inGame = computed(() => room.phase.value === 'active' && !intro.value && !!turn.value)
@@ -100,6 +110,7 @@ const liveReactions = computed(() => {
 
 function publishTurn(extra: Partial<TurnState> = {}) {
   const merged: TurnState = {
+    game: gameId.value,
     i: turnIndex.value,
     total: turns.value,
     phase: 'pick',
@@ -139,6 +150,7 @@ function startTurn(i: number) {
   confetti.value = false
   names.set(pickerPid, rosterName(pickerPid))
   turn.value = {
+    game: gameId.value,
     i,
     total: turns.value,
     phase: 'pick',
@@ -176,6 +188,8 @@ function recordAndResult(passed: boolean) {
   }
   const { targetPts, pickerPts } = scoreTurn(input)
   results.push(input)
+  // The scored turns, kept on the relay so a host reload can rebuild the leaderboard.
+  room.publishExtra('log', results as unknown as RelayValue)
   if (!input.passed && tally.total > 0) confetti.value = true
   publishTurn({
     phase: 'result',
@@ -211,8 +225,22 @@ function finish() {
 }
 
 function startGame() {
+  restored.value = true // this mount runs a fresh game; nothing to pick back up
+  heldInputs.clear() // anything held so far was left by an earlier game
+  gameId.value = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
   order.value = room.players.value.map((p) => p.id)
   for (const p of room.players.value) names.set(p.id, p.name)
+  results.length = 0
+  // Clear the previous game's turn + log in this room, then record this game's setup:
+  // what a reloaded host needs to carry on (see "Host reload" below).
+  room.publishExtra('turn', null)
+  room.publishExtra('log', [])
+  room.publishExtra('setup', {
+    game: gameId.value,
+    order: order.value,
+    names: [...names],
+    tier: tier.value,
+  } as unknown as RelayValue)
   room.host.start()
   intro.value = true // show the rules before the first turn
 }
@@ -226,80 +254,180 @@ function playAgain() {
 
 const modeLabel = computed(() => (turn.value?.mode === 'share' ? 'Share' : turn.value?.mode === 'truth' ? 'Truth' : ''))
 
-onMounted(() => {
-  // Picker chose a target (phase pick) OR a prompt (phase prompt). Key: `pick/<i>/<pid>`.
-  room.onExtra('pick/*/*', (v, key) => {
-    const parts = key.split('/')
-    const i = Number(parts[1])
-    const pid = parts[2]
-    const t = turn.value
-    if (!t || i !== t.i || pid !== t.pickerPid) return
-    const data = v as { targetPid?: string; promptIndex?: number; customPrompt?: string } | null
-    if (!data) return
-    if (t.phase === 'pick' && data.targetPid && data.targetPid !== t.pickerPid) {
-      names.set(data.targetPid, rosterName(data.targetPid))
-      publishTurn({ phase: 'mode', target: { pid: data.targetPid, name: rosterName(data.targetPid) } })
-      return
-    }
-    if (t.phase === 'prompt') {
-      const custom = (data.customPrompt ?? '').trim()
-      const prompt = custom || (data.promptIndex != null ? t.choices?.[data.promptIndex] : '')
-      if (!prompt) return
-      publishTurn({ phase: 'respond', prompt, choices: undefined })
-    }
-  })
-  // Target chose Truth or Share. Key: `mode/<i>/<pid>`.
-  room.onExtra('mode/*/*', (v, key) => {
-    const parts = key.split('/')
-    const i = Number(parts[1])
-    const pid = parts[2]
-    const t = turn.value
-    if (!t || t.phase !== 'mode' || i !== t.i || pid !== t.target?.pid) return
-    const mode = (v as { mode?: SpotMode } | null)?.mode
-    if (mode !== 'truth' && mode !== 'share') return
-    publishTurn({ phase: 'prompt', mode, choices: dealPrompts(deckFor(mode), room.code.value, t.i) })
-  })
-  // Target answered a Truth, or passed. Key: `response/<i>/<pid>`.
-  room.onExtra('response/*/*', (v, key) => {
-    const parts = key.split('/')
-    const i = Number(parts[1])
-    const pid = parts[2]
-    const t = turn.value
-    if (!t || t.phase !== 'respond' || i !== t.i || pid !== t.target?.pid) return
-    const r = v as { text?: string; passed?: boolean } | null
-    if (!r) return
-    if (r.passed) {
-      recordAndResult(true)
-      return
-    }
-    const text = (r.text ?? '').trim()
-    if (!text) return
-    publishTurn({ phase: 'react', response: text, hasPhoto: false })
-  })
-  // Target shared a photo (downscaled bitmap, relay-only). Key: `photo/<i>/<pid>`.
-  room.onExtra('photo/*/*', (v, key) => {
-    const parts = key.split('/')
-    const i = Number(parts[1])
-    const pid = parts[2]
-    const t = turn.value
-    if (!t || t.phase !== 'respond' || i !== t.i || pid !== t.target?.pid) return
-    const media = (v as { media?: string } | null)?.media
-    if (!media || typeof media !== 'string') return
+// ── Phone inputs ────────────────────────────────────────────────────────────
+// Picker chose a target (phase pick) OR a prompt (phase prompt). Key: `pick/<i>/<pid>`.
+function onPick(v: RelayValue, key: string) {
+  const parts = key.split('/')
+  const i = Number(parts[1])
+  const pid = parts[2]
+  const t = turn.value
+  if (!t || i !== t.i || pid !== t.pickerPid) return
+  const data = v as { targetPid?: string; promptIndex?: number; customPrompt?: string } | null
+  if (!data) return
+  if (t.phase === 'pick' && data.targetPid && data.targetPid !== t.pickerPid) {
+    names.set(data.targetPid, rosterName(data.targetPid))
+    publishTurn({ phase: 'mode', target: { pid: data.targetPid, name: rosterName(data.targetPid) } })
+    return
+  }
+  if (t.phase === 'prompt') {
+    const custom = (data.customPrompt ?? '').trim()
+    const prompt = custom || (data.promptIndex != null ? t.choices?.[data.promptIndex] : '')
+    if (!prompt) return
+    publishTurn({ phase: 'respond', prompt, choices: undefined })
+  }
+}
+// Target chose Truth or Share. Key: `mode/<i>/<pid>`.
+function onMode(v: RelayValue, key: string) {
+  const parts = key.split('/')
+  const i = Number(parts[1])
+  const pid = parts[2]
+  const t = turn.value
+  if (!t || t.phase !== 'mode' || i !== t.i || pid !== t.target?.pid) return
+  const mode = (v as { mode?: SpotMode } | null)?.mode
+  if (mode !== 'truth' && mode !== 'share') return
+  publishTurn({ phase: 'prompt', mode, choices: dealPrompts(deckFor(mode), room.code.value, t.i) })
+}
+// Target answered a Truth, or passed. Key: `response/<i>/<pid>`.
+function onResponse(v: RelayValue, key: string) {
+  const parts = key.split('/')
+  const i = Number(parts[1])
+  const pid = parts[2]
+  const t = turn.value
+  if (!t || t.phase !== 'respond' || i !== t.i || pid !== t.target?.pid) return
+  const r = v as { text?: string; passed?: boolean } | null
+  if (!r) return
+  if (r.passed) {
+    recordAndResult(true)
+    return
+  }
+  const text = (r.text ?? '').trim()
+  if (!text) return
+  publishTurn({ phase: 'react', response: text, hasPhoto: false })
+}
+// Target shared a photo (downscaled bitmap, relay-only). Key: `photo/<i>/<pid>`.
+function onPhoto(v: RelayValue, key: string) {
+  const parts = key.split('/')
+  const i = Number(parts[1])
+  const pid = parts[2]
+  const t = turn.value
+  if (!t || i !== t.i || pid !== t.target?.pid) return
+  const media = (v as { media?: string } | null)?.media
+  if (!media || typeof media !== 'string') return
+  // A reloaded host already past the share: just put the photo back on the big screen.
+  if ((t.phase === 'react' || t.phase === 'result') && t.hasPhoto) {
     pendingPhoto.value = media
-    publishTurn({ phase: 'react', response: null, hasPhoto: true })
+    return
+  }
+  if (t.phase !== 'respond') return
+  pendingPhoto.value = media
+  publishTurn({ phase: 'react', response: null, hasPhoto: true })
+}
+// A room reaction (one per pid, overwritten). Key: `react/<i>/<pid>`.
+function onReact(v: RelayValue, key: string) {
+  const parts = key.split('/')
+  const i = Number(parts[1])
+  const pid = parts[2]
+  const kind = (v as { kind?: ReactionKind } | null)?.kind
+  if (i !== turnIndex.value || !pid || phase.value !== 'react') return
+  if (!kind || !REACTION_KINDS.includes(kind)) return
+  if (pid === turn.value?.target?.pid) return
+  reactionsByPid.set(pid, kind)
+  reactionTick.value++
+}
+
+// ── Host reload ─────────────────────────────────────────────────────────────
+// The engine resumes a running game on a host reload, but the game itself (rotation,
+// scores, the live turn) lived in this component, so a reloaded host sat on "Setting up
+// the spotlight…" for good. Rebuild it from what the host left on the relay: `setup`,
+// `log` and the retained `turn`. Phone inputs that land before that (including any sent
+// while the host was away) are held and replayed once the turn is back.
+interface SetupState {
+  game: string
+  order: string[]
+  names: Array<[string, string]>
+  tier: 'mild' | 'spicy'
+}
+const restored = ref(false)
+const lost = ref(false)
+const retainedSetup = ref<SetupState | null>(null)
+const retainedTurn = ref<TurnState | null>(null)
+let retainedLog: TurnInput[] = []
+const heldInputs = new Map<string, [(v: RelayValue, key: string) => void, RelayValue]>()
+
+function adopt(setup: SetupState, t: TurnState | null) {
+  restored.value = true
+  gameId.value = setup.game
+  order.value = [...setup.order]
+  for (const [id, name] of setup.names) names.set(id, name)
+  tier.value = setup.tier === 'spicy' ? 'spicy' : 'mild'
+  results.length = 0
+  results.push(...retainedLog)
+  if (!t) {
+    intro.value = true // reloaded on the rules card
+    heldInputs.clear()
+    return
+  }
+  turnIndex.value = t.i
+  names.set(t.pickerPid, t.pickerName)
+  if (t.target) names.set(t.target.pid, t.target.name)
+  turn.value = t
+  for (const [key, [handle, v]] of heldInputs) if (fromThisGame(v)) handle(v, key)
+  heldInputs.clear()
+}
+watch([() => room.phase.value, retainedSetup, retainedTurn], () => {
+  if (restored.value || room.phase.value !== 'active' || turn.value || intro.value) return
+  const setup = retainedSetup.value
+  const t = retainedTurn.value
+  if (setup && t && t.game === setup.game) adopt(setup, t)
+})
+// The setup and turn arrive separately; if no turn of this game shows up, the host
+// reloaded on the rules card. With no setup at all there is nothing to rebuild from.
+let restoreTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  () => room.phase.value,
+  (ph) => {
+    if (ph !== 'active' || restored.value || restoreTimer) return
+    restoreTimer = setTimeout(() => {
+      if (restored.value || turn.value || intro.value || room.phase.value !== 'active') return
+      if (retainedSetup.value) adopt(retainedSetup.value, null)
+      else lost.value = true
+    }, 2500)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => {
+  if (restoreTimer) clearTimeout(restoreTimer)
+})
+const newRoom = inject<(() => void) | null>('dootNewRoom', null)
+function startFresh() {
+  if (newRoom) newRoom()
+  else if (typeof window !== 'undefined') window.location.reload()
+}
+
+onMounted(() => {
+  room.onExtra('setup', (v) => {
+    if (!restored.value) retainedSetup.value = (v as unknown as SetupState | null) ?? null
   })
-  // A room reaction (one per pid, overwritten). Key: `react/<i>/<pid>`.
-  room.onExtra('react/*/*', (v, key) => {
-    const parts = key.split('/')
-    const i = Number(parts[1])
-    const pid = parts[2]
-    const kind = (v as { kind?: ReactionKind } | null)?.kind
-    if (i !== turnIndex.value || !pid || phase.value !== 'react') return
-    if (!kind || !REACTION_KINDS.includes(kind)) return
-    if (pid === turn.value?.target?.pid) return
-    reactionsByPid.set(pid, kind)
-    reactionTick.value++
+  room.onExtra('turn', (v) => {
+    if (!restored.value) retainedTurn.value = (v as TurnState | null) ?? null
   })
+  room.onExtra('log', (v) => {
+    if (!restored.value) retainedLog = Array.isArray(v) ? (v as unknown as TurnInput[]) : []
+  })
+  const input = (pattern: string, handle: (v: RelayValue, key: string) => void) =>
+    room.onExtra(pattern, (v, key) => {
+      if (!fromThisGame(v)) return
+      if (!restored.value) {
+        heldInputs.set(key, [handle, v])
+        return
+      }
+      handle(v, key)
+    })
+  input('pick/*/*', onPick)
+  input('mode/*/*', onMode)
+  input('response/*/*', onResponse)
+  input('photo/*/*', onPhoto)
+  input('react/*/*', onReact)
 })
 </script>
 
@@ -340,7 +468,7 @@ onMounted(() => {
       </div>
 
       <div class="lobby-actions">
-        <DButton variant="primary" size="lg" :disabled="!content || room.players.value.length < 1" @click="startGame">Start the show</DButton>
+        <DButton variant="primary" size="lg" :disabled="!content || room.players.value.length < minPlayers" @click="startGame">Start the show</DButton>
       </div>
       <p class="note">Each turn, one player puts another on the spot. The chosen player picks Truth (answer out loud) or Share (show a photo), then does it, or passes. Passing is always free. You need at least three players.</p>
     </section>
@@ -445,6 +573,10 @@ onMounted(() => {
     </div>
   </div>
 
+  <div v-else-if="lost" class="stage">
+    <p class="loading">This game couldn't be picked back up after the reload.</p>
+    <DButton variant="primary" @click="startFresh">Start a fresh room</DButton>
+  </div>
   <div v-else class="stage"><p class="loading">Setting up the spotlight…</p></div>
 </template>
 

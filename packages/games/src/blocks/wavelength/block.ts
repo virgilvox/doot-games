@@ -100,7 +100,7 @@ export const wavelengthBlock = defineBlock<WavelengthContent, WavelengthInput>({
   emptyInput: (content) => (content?.phase === 'guess' ? { value: null } : { clue: '' }),
   isComplete: (content, input) => {
     const c = content as unknown as WavelengthSecret
-    if (c.phase === 'guess') return c.isGiver ? true : typeof input?.value === 'number'
+    if (c.phase === 'guess') return c.isGiver ? true : Number.isFinite(input?.value)
     return c.isGiver ? trimClue(input?.clue ?? '').length > 0 : true // waiters are always "ready"
   },
   PlayerInput: WavelengthPlayer,
@@ -189,7 +189,7 @@ export const wavelengthBlock = defineBlock<WavelengthContent, WavelengthInput>({
     const clueGiverPid = ans?.clueGiverPid ?? ''
     const guesses = new Map<string, number>()
     for (const [pid, v] of ctx.inputs) {
-      if (pid !== clueGiverPid && typeof v?.value === 'number') guesses.set(pid, v.value)
+      if (pid !== clueGiverPid && typeof v?.value === 'number' && Number.isFinite(v.value)) guesses.set(pid, v.value)
     }
     const { marks, clueGiverPoints } = scoreWavelength(target, guesses)
     const nameOf = (pid: string) => ctx.players.find((p) => p.id === pid)?.name ?? 'Someone'
@@ -215,7 +215,7 @@ export const wavelengthBlock = defineBlock<WavelengthContent, WavelengthInput>({
       items++
       const guesses = new Map<string, number>()
       for (const [pid, v] of ctx.inputsFor(round.index)) {
-        if (pid !== ans.clueGiverPid && typeof v?.value === 'number') guesses.set(pid, v.value)
+        if (pid !== ans.clueGiverPid && typeof v?.value === 'number' && Number.isFinite(v.value)) guesses.set(pid, v.value)
       }
       const { perGuesser, clueGiverPoints } = scoreWavelength(ans.target, guesses)
       for (const [pid, pts] of perGuesser) scores.set(pid, (scores.get(pid) ?? 0) + pts)

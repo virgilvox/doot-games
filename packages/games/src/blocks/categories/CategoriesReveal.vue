@@ -6,9 +6,8 @@
  * the player's own input + the published (anonymized) breakdown, so no pid needed.
  */
 import { computed } from 'vue'
-import { normalizeAnswer } from '../text-match'
 import type { CategoriesContent, CategoriesInput } from './logic'
-import { startsWithLetter } from './logic'
+import { categoryKey, startsWithLetter } from './logic'
 
 interface RevealCat {
   id: string
@@ -32,15 +31,22 @@ const rows = computed(() => {
     const mine = (props.myInput?.answers?.[cat.id] ?? '').trim()
     const valid = startsWithLetter(mine, letter)
     // Match my answer in the published breakdown to learn if it was unique.
-    const key = valid ? normalizeAnswer(mine) : ''
+    const key = valid ? categoryKey(mine) : ''
     const hit = props.reveal?.categories
       .find((c) => c.id === cat.id)
-      ?.answers.find((a) => normalizeAnswer(a.text) === key)
+      ?.answers.find((a) => categoryKey(a.text) === key)
     const scored = valid && !!hit?.scored
     return { label: cat.label, text: mine, valid, scored }
   })
 })
 const total = computed(() => rows.value.filter((r) => r.scored).length)
+/** The mark's meaning in words, for screen readers (the mark itself is visual). */
+function verdict(r: { text: string; valid: boolean; scored: boolean }): string {
+  if (r.scored) return 'Scored'
+  if (r.text && r.valid) return 'Duplicate, someone else said it too'
+  if (r.text) return 'Not accepted, wrong starting letter'
+  return 'No answer'
+}
 </script>
 
 <template>
@@ -56,6 +62,7 @@ const total = computed(() => rows.value.filter((r) => r.scored).length)
           <template v-else-if="r.text">&#10007;</template>
           <template v-else>&#8211;</template>
         </span>
+        <span class="sr-only">{{ verdict(r) }}</span>
       </li>
     </ul>
     <p class="foot">A unique answer that starts with the letter scores. Matching someone else scores nothing.</p>

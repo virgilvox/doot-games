@@ -40,6 +40,21 @@ export interface HostLobby {
   roundCount?: number
   timersOff?: boolean
   contentFilter?: string
+  /** A fingerprint of the game config that was running, so a reload that builds a
+   *  DIFFERENT game (an older tab, a changed draft) resets instead of resuming the old
+   *  run against the wrong questions and answers. */
+  fingerprint?: string
+  /** A session host's progress, so a reload lands on the same game with the night's
+   *  scores intact instead of the picker (or game 1 of a playlist) and an empty board. */
+  session?: HostSessionProgress
+}
+
+export interface HostSessionProgress {
+  picks: string[]
+  idx: number
+  captured: number
+  finished: boolean
+  scores: Array<[string, { name: string; points: number }]>
 }
 
 interface Entry {

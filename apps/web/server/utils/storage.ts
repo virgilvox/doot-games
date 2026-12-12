@@ -61,13 +61,35 @@ function awsClient(cfg: StorageConfig): AwsClient {
   })
 }
 
-/** Presign a direct browser PUT for `objectKey`. */
-export async function presignUpload(objectKey: string, contentType: string): Promise<PresignedUpload> {
+/** Largest image a browser may upload (matches the editor's own check). */
+export const UPLOAD_MAX_BYTES = 5 * 1024 * 1024
+/** How long a presigned upload URL stays usable. aws4fetch's default is a day. */
+const PRESIGN_EXPIRES_SECONDS = 300
+
+/**
+ * Presign a direct browser PUT for `objectKey` of exactly `size` bytes. Every header
+ * is signed (`allHeaders`): aws4fetch skips content-type and content-length by
+ * default, which let a signed URL take any size of file under any content type
+ * (an HTML page served from the public bucket). The browser sets Content-Length
+ * from the file itself, so it must equal the size it asked to sign.
+ */
+export async function presignUpload(
+  objectKey: string,
+  contentType: string,
+  size: number,
+): Promise<PresignedUpload> {
   const cfg = readConfig()
   if (!cfg) throw createError({ statusCode: 501, statusMessage: 'Uploads are not configured.' })
-  const objectUrl = `${cfg.endpoint}/${cfg.bucket}/${objectKey}`
+  const url = new URL(`${cfg.endpoint}/${cfg.bucket}/${objectKey}`)
+  url.searchParams.set('X-Amz-Expires', String(PRESIGN_EXPIRES_SECONDS))
   const headers = { 'content-type': contentType, 'x-amz-acl': 'public-read' }
-  const signed = await awsClient(cfg).sign(objectUrl, { method: 'PUT', headers, aws: { signQuery: true } })
+  const signed = await awsClient(cfg).sign(url.toString(), {
+    method: 'PUT',
+    headers: { ...headers, 'content-length': String(size) },
+    aws: { signQuery: true, allHeaders: true },
+  })
+  // The browser may not set Content-Length itself (a forbidden header); it sends the
+  // file's real length, which is what the signature now pins.
   return { uploadUrl: signed.url, publicUrl: `${cfg.publicBase}/${objectKey}`, headers }
 }
 

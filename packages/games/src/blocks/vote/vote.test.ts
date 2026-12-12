@@ -332,3 +332,19 @@ describe('vote block timeout safety net (E16)', () => {
     expect((answer as VoteAnswer).safety).toBeUndefined()
   })
 })
+
+describe('vote block revealSummary on a tie', () => {
+  it('crowns every option level on the top count, and nobody at zero votes', () => {
+    const { publish, answer } = derive() // o0=A, o1=B, o2=C
+    const tie = new Map<string, VoteInput>([
+      ['A', { choice: 'o1' }],
+      ['B', { choice: 'o0' }],
+    ])
+    const s = voteBlock.revealSummary!({ content: publish, inputs: tie, answer, players }) as VoteRevealSummary
+    expect([...s.winnerIds].sort()).toEqual(['o0', 'o1'])
+    expect(s.winnerIds).toContain(s.winnerId) // the old single field stays one of them
+    const none = voteBlock.revealSummary!({ content: publish, inputs: new Map(), answer, players }) as VoteRevealSummary
+    expect(none.winnerIds).toEqual([])
+    expect(none.winnerId).toBeNull()
+  })
+})

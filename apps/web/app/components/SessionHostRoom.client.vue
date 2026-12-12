@@ -10,22 +10,10 @@
  * engine's `room.host.nextGame`. Custom-flow games (their own Host + /x/ state) are
  * excluded, since nextGame only resets the engine, not their bespoke state.
  */
-import { type RelayValue, type RoomMeta, createClaspRelay } from '@doot-games/engine'
+import { createClaspRelay } from '@doot-games/engine'
 import { provideDootRoom, useDootRoom } from '@doot-games/engine/vue'
-import {
-  GameHost,
-  buildAssignContent,
-  buildDeriveContent,
-  buildRevealSummary,
-  buildTimerFor,
-  gameAnswerKeys,
-  gameRounds,
-  getPlugin,
-  listPlugins,
-  redactGameConfig,
-  resolveComposition,
-} from '@doot-games/games'
-import type { GamePlugin, ScorePlayer, StandardResults } from '@doot-games/sdk'
+import { GameHost, getPlugin, listPlugins } from '@doot-games/games'
+import type { GamePlugin, StandardResults } from '@doot-games/sdk'
 import { DootLogo, Stage } from '@doot-games/ui'
 import { computed, onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
 
@@ -41,7 +29,7 @@ const themeId = themeState.value
 // playlist gets its own context (a different playlist starts a fresh room); the ad-hoc
 // picker uses a stable context so it resumes on refresh.
 const sessionContext = props.gameIds?.length ? `pl:${props.gameIds.join(',')}` : 'session'
-const { room: roomCode, token: hostToken } = useHostSession({ context: sessionContext })
+const { room: roomCode, token: hostToken, lobby: savedLobby } = useHostSession({ context: sessionContext })
 const relay = createClaspRelay(runtime.public.relayUrl as string, { name: 'doot-session-host' }, { assets: createEphemeralAssets(roomCode) })
 const room = useDootRoom({ relay, room: roomCode, role: 'host', hostToken, nameFilter: playerNameFilter })
 // Close the socket (and stop the reconnect supervisor) when this host unmounts.
@@ -49,8 +37,11 @@ onScopeDispose(() => relay.close())
 provideDootRoom(room)
 watch(() => room.code.value, (c) => persistHostRoom(sessionContext, c))
 
-const getPlayers = (): ScorePlayer[] =>
-  room.runtime.recentPlayers().map((p) => ({ id: p.id, name: p.name, joinedAtIndex: p.joinedAtIndex, team: p.team }))
+// The same lobby controls + LoadedGame assembly as a single-game host. This file used
+// to build its own, and the session lobby's content filter, timers toggle and player
+// cap were controls that did nothing (see useHostedGame).
+const hosted = useHostedGame(room, { roomCode, savedLobby })
+const { timersOff, contentFilter } = hosted
 
 /** The generic (non-custom-flow) flagship games a session can sequence. */
 const candidates = listPlugins()
@@ -72,37 +63,10 @@ const sessionBoard = computed(() =>
     .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name)),
 )
 
-/** Build a full LoadedGame for one plugin (config + the two-phase wiring). */
+/** Build a full LoadedGame for one leg (the shared wiring, under the session theme). */
 function buildLoaded(plugin: GamePlugin) {
   const base = plugin.buildConfig ? plugin.buildConfig(roomCode) : plugin.defaultConfig
-  const config = resolveComposition(plugin, base, roomCode)
-  const meta: RoomMeta = {
-    pluginId: plugin.manifest.id,
-    pluginVersion: plugin.manifest.version,
-    title: config.title || plugin.manifest.name,
-    themeId,
-  }
-  return {
-    meta,
-    config: config as unknown as RelayValue,
-    publishConfig: redactGameConfig(plugin, config) as unknown as RelayValue,
-    rounds: gameRounds(plugin, config),
-    // Read-time scaling for derived judge galleries (mirrors HostRoom).
-    timerFor: buildTimerFor(plugin, config) as never,
-    answerKeys: gameAnswerKeys(plugin, config) as unknown as Record<number, RelayValue>,
-    deriveContent: buildDeriveContent(plugin, config, roomCode, getPlayers, (i) => room.answerKeyFor(i)) as never,
-    assignContent: buildAssignContent(plugin, config, roomCode, getPlayers, (i) => room.answerKeyFor(i)) as never,
-    revealSummary: buildRevealSummary(
-      plugin,
-      config,
-      getPlayers,
-      (i) => room.runtimeContentFor(i),
-      (i) => room.answerKeyFor(i),
-      // P4B: fold the crowd into the published reveal tally when the toggle is on, so the
-      // big screen + phones match the scored result in a session too (mirrors HostRoom).
-      (i) => (room.meta.value?.crowdCounts ? (room.audienceVotesFor(i) as Map<string, unknown>) : new Map()),
-    ) as never,
-  }
+  return hosted.buildLoadedGame(plugin, base, themeId)
 }
 
 function toggle(id: string) {
@@ -118,14 +82,57 @@ function startSession() {
   if (plugin) room.host.loadGame(buildLoaded(plugin) as never)
 }
 
+// A host reload: put the session back where it was (same lineup, same game, the
+// night's scores) and load that game NOW, synchronously, so the engine's connect can
+// resume it mid-round when it is resumable (or fall back to its lobby). It used to
+// reopen the picker, or restart a playlist at game 1, with an empty session board.
+const restored = savedLobby?.session
+if (restored && restored.picks.length) {
+  picks.value = restored.picks.filter((id) => candidates.some((c) => c.manifest.id === id))
+  idx.value = Math.min(restored.idx, picks.value.length - 1)
+  captured.value = restored.captured
+  finished.value = restored.finished
+  for (const [id, v] of restored.scores) sessionScores.set(id, v)
+  const plugin = currentPlugin.value
+  if (idx.value >= 0 && !finished.value && plugin) room.host.loadGame(buildLoaded(plugin) as never)
+}
+
 // A saved playlist: keep only games this session can sequence (known + generic), in
 // the saved order, and start straight away (skipping the picker).
 onMounted(() => {
+  if (restored && restored.picks.length) return
   const ids = (props.gameIds ?? []).filter((id) => candidates.some((c) => c.manifest.id === id))
   if (ids.length) {
     picks.value = ids
     startSession()
   }
+})
+
+// Remember the session's progress (and the lobby choices that shape each game's
+// config) on every change, for the reload path above.
+watch(
+  [picks, idx, captured, finished, timersOff, contentFilter, hosted.fingerprint, () => [...sessionScores.values()].map((v) => v.points).join(',')],
+  () => {
+    persistHostLobby(sessionContext, {
+      timersOff: timersOff.value,
+      contentFilter: contentFilter.value,
+      fingerprint: hosted.fingerprint.value,
+      session: {
+        picks: [...picks.value],
+        idx: idx.value,
+        captured: captured.value,
+        finished: finished.value,
+        scores: [...sessionScores.entries()],
+      },
+    })
+  },
+  { deep: true },
+)
+// Re-load the first game with/without timers when the host toggles them in its lobby
+// (later games are swapped in by nextGame, which reads the toggle as it stands).
+watch(timersOff, () => {
+  const plugin = currentPlugin.value
+  if (room.phase.value === 'lobby' && plugin) room.host.loadGame(buildLoaded(plugin) as never)
 })
 
 // Save the current lineup as a reusable playlist (needs a login, like saving a game).
@@ -255,7 +262,9 @@ function newRoom() {
 
     <!-- PLAYING: the current game + (at results) the session bar -->
     <template v-else-if="currentPlugin">
-      <GameHost :plugin="currentPlugin" :session-mode="true" />
+      <!-- Keyed per game: each leg gets a fresh GameHost, so its authored settings seed
+           and no local state (lock counts, seeded flags) leaks from the previous game. -->
+      <GameHost :key="idx" :plugin="currentPlugin" :session-mode="true" />
       <div v-if="atResults" class="session-bar">
         <div class="sb-standings" aria-label="Session standings">
           <span class="sb-label">Session</span>

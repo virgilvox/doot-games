@@ -121,7 +121,10 @@ export const quizOrDie = defineGame({
     const qRows = rows.filter((r) => r.belong == null || r.belong === '')
     const fRows = rows.filter((r) => r.belong != null && r.belong !== '')
     const questions = (qRows.length ? qRows : DEFAULT_ROWS).map(rowToQuestion)
-    const finalCats = fRows.length ? fRows.map(rowToFinalCat) : FINAL_CATS
+    // A creator row whose `belong` list matches none of its options has no right answer
+    // and would hang the finale; drop it (and fall back to the built-ins if none survive).
+    const playable = fRows.map(rowToFinalCat).filter((c) => c.opts.some((o) => o.ok))
+    const finalCats = playable.length ? playable : FINAL_CATS
     return {
       title: 'Quiz or Die',
       rounds: [

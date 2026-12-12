@@ -9,6 +9,7 @@ import { injectDootRoom } from '@doot-games/engine/vue'
 import { DrawThumb } from '@doot-games/ui'
 import type { DrawValue } from '@doot-games/ui'
 import { computed, ref } from 'vue'
+import { winnersOf } from '../scoring'
 import type { DrawVoteContent, DrawVoteInput, DrawVoteRevealSummary } from './block'
 
 const props = defineProps<{
@@ -56,8 +57,9 @@ interface Cell {
 }
 const cells = computed<Cell[]>(() => {
   if (revealed.value && summary.value) {
-    const win = summary.value.winnerId
-    return summary.value.tallies.map((t) => ({ ...t, winner: t.id === win }))
+    // A tie crowns every entry level on the top count (they scored the same).
+    const win = new Set(winnersOf(summary.value))
+    return summary.value.tallies.map((t) => ({ ...t, winner: win.has(t.id) }))
   }
   return props.content.options.map((o) => ({
     id: o.id,

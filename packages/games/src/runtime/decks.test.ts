@@ -8,6 +8,7 @@ import {
   cellarQuestionFromRow,
   cellarRowFromRow,
   choiceFromRow,
+  coerceBound,
   deckMatchesPool,
   spotlightRowFromRow,
   factFromRow,
@@ -237,6 +238,29 @@ describe('resolveComposition', () => {
     expect(out.rounds[0]).toMatchObject({ name: 'My round', group: 'g1', inResults: false, showStandings: false })
   })
 
+  it('remaps from / fromShares.from past a drawn round to the last copy of their source', () => {
+    const d = { d: { inline: triviaDeck } }
+    const config = cfg(
+      [
+        { block: 'quip', content: { prompt: '' }, bindings: { prompt: { deck: 'd', column: 'q' } }, draw: 3 }, // 0 -> 0..2
+        { block: 'collect', content: { prompt: 'Snap' } }, // 1 -> 3
+        { block: 'vote', content: {}, from: [0] }, // 2 -> 4, judges the last quip copy
+        { block: 'rate', content: { prompt: '' }, fromShares: { from: 1, field: 'image' } }, // 3 -> 5
+        { block: 'poll', content: {}, from: [9] }, // out of range: left alone
+      ],
+      d,
+    )
+    const out = resolveComposition(plugin, config, 'seed').rounds
+    expect(out).toHaveLength(7)
+    expect(out[4]?.from).toEqual([2])
+    expect(out[5]?.fromShares).toMatchObject({ from: 3, field: 'image' })
+    expect(out[6]?.from).toEqual([9])
+    // Static copies gain no `from` of their own.
+    expect(out[1]?.from).toBeUndefined()
+    // The authored config is not mutated.
+    expect(config.rounds[2]?.from).toEqual([0])
+  })
+
   it('preserves round metadata on a deck-expanded round', () => {
     const config: GameComposition = {
       title: 'T',
@@ -339,13 +363,14 @@ describe('resolveComposition', () => {
     const rounds = [
       {
         block: 'guess',
-        content: { prompt: '', correct: '', options: [] },
+        content: { prompt: '', correct: 0, options: [{ label: 'Rome' }, { label: 'Paris' }] },
         bindings: { prompt: { deck: 'd', column: 'q' }, correct: { deck: 'd', column: 'ans' } },
       },
     ]
     // Owner sees the real answer (so the host can withhold it, then reveal it).
     const owner = resolveComposition(plugin, cfg(rounds, { d: { inline: answerDeck } }), 'seed')
-    expect((owner.rounds[0]!.content as { correct: string }).correct).toBe('Paris')
+    // (coerced to the option index: a raw "Paris" in `correct` scored nobody).
+    expect((owner.rounds[0]!.content as { correct: number }).correct).toBe(1)
 
     // A non-owner gets the redacted decks; the answer column is nulled, so the
     // resolved round carries no answer. The prompt (a non-answer column) survives.
@@ -375,5 +400,85 @@ describe('resolveComposition', () => {
       expect(triviaDeck.rows).toContainEqual({ q: c.prompt, pic: expect.any(String), a: c.answer }) // prompt+answer from one row
       expect(c.timer).toBe(45) // shared setting merged
     }
+  })
+})
+
+// A bound deck cell used to be copied raw, so `correct: "Paris"` reached the answer
+// key: the reveal read "The answer was ." and nobody scored. And the Decks by Doot
+// "Correct (1 = first option)" column shifted every answer one option late.
+describe('bound answer fields are coerced to the field type', () => {
+  const guess = (correct: string | number) => {
+    const config = {
+      title: 'T',
+      rounds: [
+        {
+          block: 'guess',
+          content: { prompt: 'Capital?', options: [{ label: 'Paris' }, { label: 'Tokyo' }, { label: 'Berlin' }], correct: 0 },
+          bindings: { correct: { deck: 'd', column: 'ans' } },
+        },
+      ],
+      decks: { d: { inline: { columns: [{ key: 'ans', label: 'Ans', type: 'text' }], rows: [{ ans: correct }] } } },
+    } as unknown as GameComposition
+    return (resolveComposition(plugin, config, 'seed').rounds[0]!.content as { correct: unknown }).correct
+  }
+
+  it('matches an option label, case-insensitively', () => {
+    expect(guess('tokyo')).toBe(1)
+  })
+  it('reads a number as 1-based, the deck convention', () => {
+    expect(guess(3)).toBe(2)
+    expect(guess('1')).toBe(0)
+  })
+  it('reads a number before a label, like the pool path (choiceFromRow)', () => {
+    const numeric = (correct: string) =>
+      (
+        resolveComposition(
+          plugin,
+          {
+            title: 'T',
+            rounds: [
+              {
+                block: 'guess',
+                content: { prompt: 'Q', options: ['0', '1', '2', '3'].map((label) => ({ label })), correct: 0 },
+                bindings: { correct: { deck: 'd', column: 'ans' } },
+              },
+            ],
+            decks: { d: { inline: { columns: [], rows: [{ ans: correct }] } } },
+          } as unknown as GameComposition,
+          'seed',
+        ).rounds[0]!.content as { correct: unknown }
+      ).correct
+    // "3" is the third option (1-based), not the option labelled "3".
+    expect(numeric('3')).toBe(2)
+    expect(choiceFromRow({ prompt: 'Q', options: '0|1|2|3', correct: '3' })?.correct).toBe(2)
+  })
+  it('leaves an unresolvable answer missing (so the lobby warns) instead of grading option A', () => {
+    expect(guess('Pariss')).toBe(-1)
+    expect(guess(9)).toBe(-1)
+  })
+  it('sees options bound from the same row', () => {
+    const config = {
+      title: 'T',
+      rounds: [
+        {
+          block: 'guess',
+          content: { prompt: 'Q', options: [{ label: '' }, { label: '' }], correct: 0 },
+          bindings: {
+            correct: { deck: 'd', column: 'ans' },
+            'options.0.label': { deck: 'd', column: 'a' },
+            'options.1.label': { deck: 'd', column: 'b' },
+          },
+        },
+      ],
+      decks: { d: { inline: { columns: [], rows: [{ a: 'Red', b: 'Blue', ans: 'blue' }] } } },
+    } as unknown as GameComposition
+    expect((resolveComposition(plugin, config, 'seed').rounds[0]!.content as { correct: number }).correct).toBe(1)
+  })
+  it('turns a numeric text cell into a number for a numeric field, keeping the authored one if it is not', () => {
+    expect(coerceBound({ answer: 0 }, 'answer', 0, '1,234')).toBe(1234)
+    expect(coerceBound({ answer: 0 }, 'answer', 7, 'lots')).toBe(7)
+    // An answer key with a blank: unreadable means missing, not the authored default.
+    expect(coerceBound({ answer: 0 }, 'answer', 0, 'lots', null)).toBe(null)
+    expect(coerceBound({ prompt: '' }, 'prompt', '', 'France')).toBe('France')
   })
 })

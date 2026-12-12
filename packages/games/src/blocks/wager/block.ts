@@ -43,6 +43,8 @@ export const wagerContentSchema = z.object({
   /** Correct option index; stripped to -1 in the published content. */
   correct: z.number().int().default(0),
 })
+  // An index past the last option is an answer nobody can pick; -1 (redacted) passes.
+  .refine((c) => c.correct < c.options.length, { message: 'The correct answer must be one of the options.', path: ['correct'] })
 
 export type WagerContent = z.infer<typeof wagerContentSchema>
 export interface WagerInput {
@@ -54,9 +56,16 @@ export interface WagerRevealSummary {
   correctLabel: string
 }
 
-/** A valid tier, or the middle tier if the value was tampered with. */
-function cleanBet(bet: unknown): number {
+/** A valid tier, or the middle tier if the value was tampered with. The phone's
+ *  reveal shows this same value, so it never claims a stake scoring didn't use. */
+export function cleanBet(bet: unknown): number {
   return (BET_TIERS as readonly number[]).includes(bet as number) ? (bet as number) : 300
+}
+
+/** The board line for a net betting result: "+500 on bets", "-300 on bets". */
+function betDetail(net: number): string {
+  if (net === 0) return 'even on bets'
+  return `${net > 0 ? '+' : '-'}${Math.abs(net)} on bets`
 }
 
 export const wagerBlock = defineBlock<WagerContent, WagerInput>({
@@ -86,8 +95,11 @@ export const wagerBlock = defineBlock<WagerContent, WagerInput>({
     return { correctIndex, correctLabel: ctx.content.options[correctIndex]?.label ?? '' }
   },
   aggregate: (ctx: BlockResultsContext<WagerContent, WagerInput>): ResultsFragment => {
-    const totals = ctx.players.map((p) => ({ id: p.id, name: p.name, joinedAtIndex: p.joinedAtIndex, net: 0 }))
-    for (const { index } of ctx.rounds) {
+    const totals = ctx.players.map((p) => ({ id: p.id, name: p.name, joinedAtIndex: p.joinedAtIndex, bankroll: BASE_BANKROLL }))
+    // Round by round, in play order, floored at zero each round: a broke player who
+    // then wins a +300 bet is at 300, exactly what their phone said, instead of paying
+    // off a hidden debt first.
+    for (const { index } of [...ctx.rounds].sort((a, b) => a.index - b.index)) {
       const correctIndex = (ctx.answerFor(index) as { correct?: number } | undefined)?.correct
       const inputs = ctx.inputsFor(index)
       for (const t of totals) {
@@ -95,12 +107,11 @@ export const wagerBlock = defineBlock<WagerContent, WagerInput>({
         const inp = inputs.get(t.id)
         if (!inp || inp.choice == null) continue // no answer -> no bet moves
         const bet = cleanBet(inp.bet)
-        t.net += inp.choice === correctIndex ? bet : -bet
+        t.bankroll = Math.max(0, t.bankroll + (inp.choice === correctIndex ? bet : -bet))
       }
     }
-    // Bankroll = base + net winnings, never below zero. Order-independent.
     const board = totals
-      .map((t) => ({ id: t.id, name: t.name, score: Math.max(0, BASE_BANKROLL + t.net), net: t.net }))
+      .map((t) => ({ id: t.id, name: t.name, score: t.bankroll, net: t.bankroll - BASE_BANKROLL }))
       .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
     const topGain = [...board].sort((a, b) => b.net - a.net)[0]
     return {
@@ -109,6 +120,10 @@ export const wagerBlock = defineBlock<WagerContent, WagerInput>({
       // another block's score would drown that block entirely and make a team's total
       // a function of how many players it has. Wager alone still shows this board.
       leaderboardOwnScale: true,
+      // Its points reading is what each player won or lost betting: that is what a
+      // mixed game adds (the phone said "+500", so the board moves 500) and what a
+      // team rolls up.
+      pointsLeaderboard: board.map((b) => ({ id: b.id, name: b.name, score: b.net, detail: betDetail(b.net) })),
       awards: topGain && topGain.net > 0 ? [{ label: 'High roller', subject: topGain.name, value: `+${topGain.net}` }] : [],
       stats: [
         { label: 'Questions', value: ctx.rounds.length },

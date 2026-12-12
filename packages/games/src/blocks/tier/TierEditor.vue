@@ -223,16 +223,17 @@ const timerOn = computed(() => c.value.timer != null)
     <!-- Options -->
     <section class="te-options">
       <label class="te-opt">
-        <input type="checkbox" :checked="timerOn" @change="patch({ timer: ($event.target as HTMLInputElement).checked ? 60 : null })" />
-        <span>Timed</span>
+        <input type="checkbox" :checked="timerOn" @change="patch({ timer: ($event.target as HTMLInputElement).checked ? 20 : null })" />
+        <span>Timed, per item</span>
         <input
           v-if="timerOn"
           class="sf-input te-timer"
           type="number"
           min="5"
           max="600"
-          :value="c.timer ?? 60"
-          @input="patch({ timer: Math.max(5, Number(($event.target as HTMLInputElement).value) || 60) })"
+          :value="c.timer ?? 20"
+          aria-label="Seconds per item"
+          @input="patch({ timer: Math.max(5, Number(($event.target as HTMLInputElement).value) || 20) })"
         />
         <span v-if="timerOn" class="te-opt-unit">sec</span>
       </label>

@@ -322,7 +322,11 @@ const verses = new Map<string, { name: string; verse: string }>()
 // Per-matchup votes, keyed by pid. Stored as `{ choice }` objects because that is
 // what `tallyBattle` reads (a bare string would tally as zero).
 const votes = new Map<number, Map<string, { choice: 'a' | 'b' }>>()
-const cheers = new Map<number, { left: number; right: number }>()
+// Per-matchup cheers: WHO cheered each side, so one phone tapping away (or a replayed
+// retained tap after a reload) is one cheer, and the bonus measures the crowd.
+const cheers = new Map<number, { left: Set<string>; right: Set<string> }>()
+// This tournament's id (see BattleState.g); '' until a battle begins.
+let battleId = ''
 const awards = ref<Array<Record<string, number>>>([])
 const lastResult = ref<BattleTally | null>(null)
 const tick = ref(0)
@@ -540,6 +544,7 @@ function publishBattle() {
     votesLeft: res?.votesA ?? 0,
     votesRight: res?.votesB ?? 0,
     winner: res ? (res.winner === 'a' ? 'left' : res.winner === 'b' ? 'right' : 'tie') : null,
+    g: battleId,
   } as unknown as RelayValue)
 }
 
@@ -754,8 +759,8 @@ function resolveVote() {
   const m = cur.value
   if (!m) return
   const tally = tallyBattle(votes.get(matchupIndex.value) ?? new Map(), m.a, m.b)
-  const c = cheers.get(matchupIndex.value) ?? { left: 0, right: 0 }
-  awards.value.push(battleAward({ a: m.a, b: m.b, tally, cheersA: c.left, cheersB: c.right }))
+  const c = cheers.get(matchupIndex.value)
+  awards.value.push(battleAward({ a: m.a, b: m.b, tally, cheersA: c?.left.size ?? 0, cheersB: c?.right.size ?? 0 }))
   lastResult.value = tally
   enter('result')
 }
@@ -851,6 +856,11 @@ function beginBattle() {
     if (verse.trim()) verses.set(pid, { name: nameFor(pid), verse })
   }
   const bracket = buildBracket([...verses.keys()], MAX_PAIRING_ROUNDS)
+  // A fresh tournament: forget every vote and cheer heard so far (the relay replays the
+  // last one's on a reload) and only count ones stamped with the new id.
+  battleId = Math.random().toString(36).slice(2, 10)
+  votes.clear()
+  cheers.clear()
   matchups.value = bracket.matchups
   droppedRounds.value = bracket.droppedRounds
   matchupIndex.value = 0
@@ -932,6 +942,7 @@ onMounted(() => {
     const pid = parts[2]
     const choice = (v as { choice?: unknown })?.choice
     if (!Number.isInteger(i) || !pid || (choice !== 'a' && choice !== 'b')) return
+    if (!battleId || (v as { g?: unknown }).g !== battleId) return // another tournament's
     let m = votes.get(i)
     if (!m) {
       m = new Map()
@@ -943,14 +954,16 @@ onMounted(() => {
   room.onExtra('cheer/*/*', (v, key) => {
     const parts = key.split('/')
     const i = Number(parts[1])
+    const pid = parts[2]
     const side = (v as { side?: unknown })?.side
-    if (!Number.isInteger(i) || (side !== 'left' && side !== 'right')) return
+    if (!Number.isInteger(i) || !pid || (side !== 'left' && side !== 'right')) return
+    if (!battleId || (v as { g?: unknown }).g !== battleId) return // another tournament's
     let c = cheers.get(i)
     if (!c) {
-      c = { left: 0, right: 0 }
+      c = { left: new Set(), right: new Set() }
       cheers.set(i, c)
     }
-    c[side]++
+    c[side].add(pid)
     tick.value++
   })
   // A drive intent from the delegated MC: apply only from the current driver, and

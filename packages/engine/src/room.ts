@@ -14,11 +14,13 @@ import {
   parseAudienceVoteAddress,
   parseInputAddress,
   parseRoundContentForPlayer,
+  parseRoundOwnForPlayer,
   parseRoundSubAddress,
   patterns,
   pidFromPlayerAddress,
   roomBase,
 } from './addresses'
+import { claspEncodedSize } from './blob'
 import { computeJoinedAtIndex, isEligible } from './eligibility'
 import { makeRoomCode, playerId } from './identity'
 import { DEFAULT_TTL_US, type RelayClient, type RelayValue, type Unsubscribe } from './relay'
@@ -137,11 +139,23 @@ export interface LoadedGame {
    * map), or undefined for an ordinary static round. The engine never inspects the
    * payloads, it just publishes `publish` to the round's content address and folds
    * `answer` into the round's answer key (revealed at reveal like any other).
+   * `local`, when given, is the host's OWN view of the content (e.g. the full
+   * authored round, answer fields included, where `publish` is its redacted copy);
+   * it never leaves this machine and wins over the relay echo of `publish`.
    */
   deriveContent?: (
     index: number,
     inputsFor: (i: number) => Map<string, RelayValue>,
-  ) => { publish: RelayValue; answer?: RelayValue } | undefined
+  ) =>
+    | {
+        publish: RelayValue
+        answer?: RelayValue
+        local?: RelayValue
+        /** pid -> the option ids that player authored in this derived round (an empty
+         *  list for a player with none), published to each player's own address. */
+        owners?: Record<string, string[]>
+      }
+    | undefined
   /**
    * A public per-round reveal payload (vote tallies, the round winner) the host
    * computes from all inputs and publishes at `reveal`, so phones can show
@@ -267,6 +281,8 @@ export class RoomRuntime {
   private ignoredPids = new Set<string>()
   /** Host-only: audience id -> last heartbeat, for the "N watching" count. */
   private audiencePings = new Map<string, number>()
+  /** Player: a team pick the host's roster hasn't shown back yet (undefined = none). */
+  private pendingTeam: string | null | undefined = undefined
   /** Audience votes (P4B). Host collects every spectator's; an audience member
    *  keeps its own. Key `${round}:${id}`. Kept apart from `inputs` so spectator
    *  votes never enter scoring. */
@@ -289,9 +305,16 @@ export class RoomRuntime {
   /** Runtime-derived content per round (two-phase). Host fills it on publish;
    *  player/viewer fill it from the relay. Overrides authored content. */
   private runtimeContent = new Map<number, RelayValue>()
+  /** Host-only: the unredacted content a derive kept local (see `deriveContent`'s
+   *  `local`). Read before `runtimeContent`, so the relay echo can't replace it. */
+  private localContent = new Map<number, RelayValue>()
   /** This player's own SECRET per-round content (hidden-role games). Filled from
    *  the player's private per-round address; overrides everything for the player. */
   private perPlayerContent = new Map<number, RelayValue>()
+  /** Player: the option ids I authored per derived round, with the run they belong to. */
+  private ownOptions = new Map<number, { run: string | null; ids: string[] }>()
+  /** Host: every own-option address this host instance wrote, for the next-game sweep. */
+  private ownWrites = new Set<string>()
   /** Public per-round reveal summaries, keyed by round index. */
   private roundReveals = new Map<number, RelayValue>()
   /** Host-only: the withheld answer key a runtime derivation produced (e.g. the
@@ -317,6 +340,11 @@ export class RoomRuntime {
   private ready = false
   private profilePublished = false
   private myJoinedAtIndex = 0
+  /** The current game's run id (host: minted on start/nextGame, restored on resume;
+   *  players: read from the relay). Null until a game has started. */
+  private runId: string | null = null
+  /** The run my published profile belongs to (player side). */
+  private myRun: string | null = null
   /** When we LOCALLY last received a host heartbeat event. Beats carry no
    *  timestamp at all now, so this is the only time value involved and it is ours.
    *  See hostIsPresent. */
@@ -594,6 +622,9 @@ export class RoomRuntime {
    * A relay hiccup reads as free, so a transient error never blocks hosting.
    */
   private async roomCodeTaken(code: string): Promise<boolean> {
+    // Forget an earlier candidate's record first: a failed read for THIS code must not
+    // leave another code's session in place (start() would then wipe a brand-new room).
+    if (code === this.room) this.priorSession = null
     try {
       const session = (await this.relay.get(addr.hostSession(code))) as unknown as HostSession | undefined
       const owner = typeof session?.token === 'string' ? session.token : null
@@ -685,6 +716,9 @@ export class RoomRuntime {
     // machine wrote itself, so neither test involves another machine's clock.
     if (!this.hostToken || prev?.token !== this.hostToken) return false
     if (typeof prev.at !== 'number' || this.now() - prev.at >= RESUME_STALE_MS) return false
+    // A timed-out index or state read must not become "round 0, ready": phones are on
+    // the real round, and the next advance would pull them backwards. No resume.
+    if (idx === undefined || typeof rstate !== 'string') return false
     const index = Number(idx) | 0
     // The freshly loaded config must actually contain this round (a guard against
     // a stale/mismatched retained pointer); else fall back to a clean lobby.
@@ -697,10 +731,21 @@ export class RoomRuntime {
         deadline: deadline == null ? null : Number(deadline),
       },
     }
-    // Restore the delegated driver (co-host/MC) if one is set. (Reveal summaries
-    // are not re-read: the host never reads its own roundReveals, players retain
-    // theirs, and probing absent ones would stall the connect.)
-    const driver = await get(addr.controlDriver(this.room))
+    // Reloaded ON a reveal: re-read that one round's summary. Host views read it
+    // (Ballpark's needle renders only from it, Guess/Buzzer take counts and the
+    // reveal picture from it), so without this a refreshed reveal screen went blank.
+    // Only this round, and only in 'reveal', where it must exist: probing absent
+    // summaries would stall the connect.
+    const [driver, summary, run] = await Promise.all([
+      get(addr.controlDriver(this.room)),
+      rstate === 'reveal' ? get(addr.roundReveal(this.room, index)) : Promise.resolve(undefined),
+      get(addr.run(this.room)),
+    ])
+    if (summary != null) this.roundReveals.set(index, summary)
+    // Keep the running game's run id, so replayed profiles from THIS game keep their
+    // join index and only an earlier game's are reset.
+    if (typeof run === 'string' && run) this.runId = run
+    // Restore the delegated driver (co-host/MC) if one is set.
     if (typeof driver === 'string' && driver.length) this.driverPid = driver
     return true
   }
@@ -736,9 +781,11 @@ export class RoomRuntime {
     if (this.me.role !== 'host') {
       on(addr.phase(r), (v) => {
         const first = !this.ready
+        const prev = this.state
         this.state = { ...this.state, phase: v as Phase }
         this.ready = true
         if (first && this.me.role === 'player') void this.ensureProfilePublished()
+        if (!first) this.noticeNewGame(prev.phase, prev.round.index)
         this.emit()
       })
       on(addr.meta(r), (v) => {
@@ -750,12 +797,18 @@ export class RoomRuntime {
         this.emit()
       })
       on(addr.roundIndex(r), (v) => {
+        const prev = this.state
         this.state = { ...this.state, round: { ...this.state.round, index: Number(v) | 0 } }
+        if (this.ready) this.noticeNewGame(prev.phase, prev.round.index)
         this.emit()
       })
       on(addr.roundState(r), (v) => {
         this.state = { ...this.state, round: { ...this.state.round, state: v as RoundState } }
         this.emit()
+      })
+      on(addr.run(r), (v) => {
+        this.runId = typeof v === 'string' && v ? v : null
+        this.noticeRun()
       })
       on(addr.roundDeadline(r), (v) => {
         this.state = {
@@ -790,8 +843,10 @@ export class RoomRuntime {
         const i = parseRoundSubAddress(a, 'content')
         if (i == null) return
         // null clears it (a session's nextGame wipes the previous game's rounds).
-        if (v == null) this.runtimeContent.delete(i)
-        else this.runtimeContent.set(i, v)
+        if (v == null) {
+          this.runtimeContent.delete(i)
+          this.localContent.delete(i)
+        } else this.runtimeContent.set(i, v)
         this.emit()
       })
       on(patterns.roundReveal(r), (v, a) => {
@@ -817,6 +872,12 @@ export class RoomRuntime {
     if (this.me.role !== 'host' && this.me.role !== 'audience') {
       on(addr.roster(r), (v) => {
         this.publishedRoster = Array.isArray(v) ? (v as unknown as Player[]) : null
+        // Once the host's roster shows my pick, the roster is the truth again (so a
+        // later host auto-balance shows on my phone).
+        if (this.pendingTeam !== undefined) {
+          const mine = this.publishedRoster?.find((p) => p.id === this.me.id)
+          if (mine && (mine.team ?? null) === this.pendingTeam) this.pendingTeam = undefined
+        }
         this.rosterVersion++
         this.emit()
       })
@@ -825,12 +886,18 @@ export class RoomRuntime {
     on(patterns.playerProfile(r), (v, a) => {
       const pid = pidFromPlayerAddress(a)
       if (!pid) return
-      const prof = v as { name?: string; joinedAtIndex?: number }
+        const prof = v as { name?: string; joinedAtIndex?: number; run?: string | null }
       const prev = this.playersMap.get(pid)
+        // A profile stamped with an EARLIER game's run (a phone that slept through Play
+        // again, or the replay after a host reload) carries that game's join index, which
+        // says nothing about this one: everyone already in the room starts this game at 0.
+        const stale = !!this.runId && typeof prof?.run === 'string' && prof.run !== this.runId
       const next: Player = {
         id: pid,
         name: prof?.name ?? prev?.name ?? 'Player',
-        joinedAtIndex: prof?.joinedAtIndex ?? prev?.joinedAtIndex ?? 0,
+          joinedAtIndex: stale
+            ? (prev?.joinedAtIndex ?? 0)
+            : (prof?.joinedAtIndex ?? prev?.joinedAtIndex ?? 0),
         // A profile is only published by an actively-joining client, so treat its
         // first arrival as a presence pulse (show them immediately, without waiting
         // for the heartbeat). `?? this.now()` only fires on first sight.
@@ -921,6 +988,19 @@ export class RoomRuntime {
         else this.perPlayerContent.set(parsed.roundIndex, v)
         this.emit()
       })
+      // The option ids I authored in a derived round (see addr.roundOwnForPlayer).
+      on(patterns.myRoundOwn(r, this.me.id), (v, a) => {
+        const i = parseRoundOwnForPlayer(a)
+        if (i == null) return
+        const o = v as { run?: string | null; ids?: unknown } | null
+        if (!o || !Array.isArray(o.ids)) this.ownOptions.delete(i)
+        else
+          this.ownOptions.set(i, {
+            run: typeof o.run === 'string' ? o.run : null,
+            ids: o.ids.filter((x): x is string => typeof x === 'string'),
+          })
+        this.emit()
+      })
     }
     if (this.me.role === 'host' || this.me.role === 'viewer') {
       // Host/viewer also receive every player's inputs (for tallying + the big
@@ -970,6 +1050,12 @@ export class RoomRuntime {
           // Our clock, for the same reason as playerPing: a spectator's device
           // clock is not evidence about when we heard from them.
           if (id) this.audiencePings.set(id, this.now())
+          // Every spectator tab has its own id, so a long event would grow this map
+          // forever; drop pings long past the presence window now and then.
+          if (this.audiencePings.size > 256) {
+            const cutoff = this.now() - PRESENCE_WINDOW_MS * 4
+            for (const [k, t] of this.audiencePings) if (t < cutoff) this.audiencePings.delete(k)
+          }
           this.emit()
         })
       }
@@ -1007,7 +1093,10 @@ export class RoomRuntime {
   private assertConfigBroadcastable(config: RelayValue): void {
     let bytes = 0
     try {
-      bytes = JSON.stringify(config)?.length ?? 0
+      // CLASP's encoded size, not the JSON string's length: JS counts UTF-16 units, so
+      // a quiz written in CJK or full of emoji measured a third of its real size and
+      // sailed past this guard into a publish that could not fit.
+      bytes = claspEncodedSize(config)
     } catch {
       return // non-serializable: let the relay encode surface it
     }
@@ -1163,11 +1252,24 @@ export class RoomRuntime {
   /** The runtime-derived content for a round, or undefined for a static round.
    *  The renderer overlays this on the authored content. */
   runtimeContentFor(roundIndex: number): RelayValue | undefined {
-    return this.runtimeContent.get(roundIndex)
+    return this.localContent.get(roundIndex) ?? this.runtimeContent.get(roundIndex)
   }
 
   /** This player's own SECRET content for a round (hidden-role games), or
    *  undefined. Takes precedence over the shared/authored content for the player. */
+  /**
+   * The option ids this player authored in derived round `roundIndex`, or undefined
+   * when the host published none (an older host, or not a judge round), in which case
+   * a view falls back to matching its own text. A list from an earlier game in this
+   * room (another run) is ignored.
+   */
+  ownOptionsFor(roundIndex: number): string[] | undefined {
+    const o = this.ownOptions.get(roundIndex)
+    if (!o) return undefined
+    if (o.run && this.runId && o.run !== this.runId) return undefined
+    return o.ids
+  }
+
   perPlayerContentFor(roundIndex: number): RelayValue | undefined {
     return this.perPlayerContent.get(roundIndex)
   }
@@ -1254,15 +1356,20 @@ export class RoomRuntime {
       lastPing: prev?.lastPing ?? this.now(),
       team: value || undefined,
     })
+    this.pendingTeam = value || null
     this.publish(addr.playerTeam(this.room, this.me.id), value)
     this.emit()
   }
 
   /** This player's own team, or null (for the lobby picker's selected state). */
   get myTeam(): string | null {
-    // A player keeps its own pick locally (set the moment they tap, so the button
-    // responds without a relay round trip) and otherwise reads the host's roster,
-    // which is what carries a team the HOST assigned during an auto-balance.
+    // A fresh pick shows at once (no relay round trip) until the host's roster shows
+    // it back; after that the roster wins, since it also carries a team the HOST
+    // assigned (auto-balance). The local pick used to win forever, so a balanced
+    // player's phone kept showing the team they had left.
+    if (this.pendingTeam !== undefined) return this.pendingTeam
+    const fromRoster = this.publishedRoster?.find((p) => p.id === this.me.id)
+    if (fromRoster) return fromRoster.team ?? null
     const mine = this.playersMap.get(this.me.id)?.team
     if (mine !== undefined) return mine ?? null
     return this.recentPlayers().find((p) => p.id === this.me.id)?.team ?? null
@@ -1345,17 +1452,32 @@ export class RoomRuntime {
     // local snapshot may hold only `phase` so far; computing the join index from
     // that partial view would mis-set eligibility for a mid-game joiner.
     // `allSettled` so one failed read can't sink the rest.
-    const [profR, phaseR, indexR, stateR] = await Promise.allSettled([
+    const [profR, phaseR, indexR, stateR, runR] = await Promise.allSettled([
       this.relay.get(addr.playerProfile(this.room, this.me.id)),
       this.relay.get(addr.phase(this.room)),
       this.relay.get(addr.roundIndex(this.room)),
       this.relay.get(addr.roundState(this.room)),
+      // Absent on a room whose host predates run ids: bound it so it can't stall the join.
+      Promise.race([
+        this.relay.get(addr.run(this.room)),
+        new Promise<undefined>((resolve) =>
+          setTimeout(() => resolve(undefined), PROBE_GET_TIMEOUT_MS),
+        ),
+      ]),
     ])
-    const settled = (r: PromiseSettledResult<RelayValue>): RelayValue | undefined =>
+    const settled = (r: PromiseSettledResult<RelayValue | undefined>): RelayValue | undefined =>
       r.status === 'fulfilled' ? r.value : undefined
-    const existing = settled(profR) as { joinedAtIndex?: number } | undefined
+    const runV = settled(runR)
+    if (typeof runV === 'string' && runV) this.runId = runV
+    const existing = settled(profR) as { joinedAtIndex?: number; run?: string | null } | undefined
+    // A saved profile from an earlier game in this room: this player was already here
+    // when the current game began, so they start it at 0 (the host does the same).
+    const fromEarlierRun =
+      !!existing && !!this.runId && typeof existing.run === 'string' && existing.run !== this.runId
     let joinedAtIndex: number
-    if (existing && typeof existing.joinedAtIndex === 'number') {
+    if (existing && fromEarlierRun) {
+      joinedAtIndex = 0
+    } else if (existing && typeof existing.joinedAtIndex === 'number') {
       joinedAtIndex = existing.joinedAtIndex // reconnect: keep original join point
     } else {
       const phaseV = settled(phaseR)
@@ -1375,11 +1497,53 @@ export class RoomRuntime {
     this.emit()
   }
 
+  /**
+   * Player side of "a new game starts everyone at round 0" (the host side is in
+   * `clearPreviousRun`). Within one game the state machine only moves forward, so
+   * landing on active round 0 from `lobby`/`results`, or the index stepping BACK to
+   * 0, can only be a new game (Play again, a session's next leg, a restart after a
+   * host reload). Without this a player who joined game 1 at round 3 was "not
+   * eligible" for rounds 0-2 of every later game: their submits were dropped and
+   * scoring skipped them. Republishing the profile is what tells the host.
+   */
+  private noticeNewGame(prevPhase: Phase, prevIndex: number): void {
+    if (this.me.role !== 'player' || !this.profilePublished || this.myJoinedAtIndex === 0) return
+    const { phase, round } = this.state
+    if (phase !== 'active' || round.index !== 0) return
+    const fresh =
+      prevPhase === 'lobby' || prevPhase === 'results' || (prevPhase === 'active' && prevIndex > 0)
+    if (!fresh) return
+    this.myJoinedAtIndex = 0
+    this.publishProfile(0)
+  }
+
   private publishProfile(joinedAtIndex: number): void {
+    this.myRun = this.runId
     this.publish(addr.playerProfile(this.room, this.me.id), {
       name: this.me.name,
       joinedAtIndex,
+      run: this.runId,
     })
+  }
+
+  /**
+   * Player side of a new run (Start / Play again / a session's next leg). Everyone
+   * already in the room starts the new game at round 0, matching the host's reset in
+   * `clearPreviousRun`. Keyed on the run id, so a phone that slept through the switch
+   * and wakes mid-way through the next game is not left on the old game's join index
+   * (which `noticeNewGame`, watching phase/index transitions, can miss). Only a
+   * changed index is republished, so a full room doesn't all write at once on Start.
+   */
+  private noticeRun(): void {
+    if (this.me.role !== 'player' || !this.profilePublished || !this.runId) return
+    if (this.myRun === this.runId) return
+    if (this.myJoinedAtIndex !== 0) {
+      this.myJoinedAtIndex = 0
+      this.publishProfile(0)
+      this.emit()
+    } else {
+      this.myRun = this.runId
+    }
   }
 
   /** First round index this player may act on (0 until the profile is published). */
@@ -1512,6 +1676,11 @@ export class RoomRuntime {
     const publishConfig = this.game.publishConfig ?? this.game.config
     // Fail BEFORE any publish so an oversized config never half-starts the room.
     this.assertConfigBroadcastable(publishConfig)
+    // A reload that fell back to the lobby (non-resumable game, stale, or from the
+    // results screen) still has the previous run retained on the relay. Clear it
+    // before round 0 opens; a brand-new code has nothing to clear and skips this.
+    if (this.priorSession || this.inputs.size > 0) this.clearPreviousRun(this.game.rounds.length)
+    this.mintRun()
     this.meta = this.game.meta
     this.config = this.game.config
     this.publish(addr.meta(this.room), this.game.meta as unknown as RelayValue)
@@ -1536,12 +1705,19 @@ export class RoomRuntime {
     const derived = this.game.deriveContent(index, (i) => this.inputsFor(i))
     if (!derived) return
     this.runtimeContent.set(index, derived.publish)
+    if (derived.local !== undefined) this.localContent.set(index, derived.local)
+    else this.localContent.delete(index)
     // A derived gallery (all drawings/photos to vote on) can exceed one frame;
     // publishGuarded offloads it and surfaces (never crashes on) an upload failure.
     // The content arrives via its own subscription, so brief lateness just delays
     // the options appearing, it does not desync the round.
     this.publishGuarded(addr.roundContent(this.room, index), derived.publish)
     if (derived.answer !== undefined) this.derivedAnswers.set(index, derived.answer)
+    for (const [pid, ids] of Object.entries(derived.owners ?? {})) {
+      const a = addr.roundOwnForPlayer(this.room, index, pid)
+      this.publish(a, { run: this.runId, ids } as unknown as RelayValue)
+      this.ownWrites.add(a)
+    }
     this.emit()
   }
 
@@ -1578,7 +1754,7 @@ export class RoomRuntime {
     // Dynamic timer first (a derived gallery scales its window to its content),
     // else the static per-round timing computed at load.
     const timer = this.game?.timerFor
-      ? this.game.timerFor(i, this.runtimeContent.get(i))
+      ? this.game.timerFor(i, this.runtimeContentFor(i))
       : (this.game?.rounds[i]?.timer ?? null)
     // `timer != null` (not truthiness) so a 0-second timer auto-locks immediately
     // instead of being mistaken for "no timer".
@@ -1625,9 +1801,13 @@ export class RoomRuntime {
     // becomes current.
     this.publishDerivedIfAny(i)
     this.publishAssignedIfAny(i)
-    this.publish(addr.roundIndex(this.room), i)
-    this.publish(addr.roundState(this.room), 'ready')
+    // State before index: the two land as separate relay updates, and index-first
+    // left a phone on the NEW round in the OLD 'reveal' state for a frame (its reveal
+    // view flashed, and a screen reader announced "results are up" for a round not
+    // yet played). This way the in-between frame is the finished round in 'ready'.
     this.publish(addr.roundDeadline(this.room), null)
+    this.publish(addr.roundState(this.room), 'ready')
+    this.publish(addr.roundIndex(this.room), i)
   }
 
   /** Publish the running standings (cumulative scores through the revealed rounds)
@@ -1673,7 +1853,48 @@ export class RoomRuntime {
     this.assertHost()
     // Fail before wiping the previous game if the next one is too large to broadcast.
     this.assertConfigBroadcastable(game.publishConfig ?? game.config)
-    const prevRounds = this.game?.rounds.length ?? 0
+    this.clearPreviousRun(this.game?.rounds.length ?? 0)
+    this.mintRun()
+    // Load + start the next game (re-enter active at round 0, regardless of phase).
+    this.game = game
+    this.config = game.config
+    this.meta = game.meta
+    this.state = { phase: 'active', round: { index: 0, state: 'ready', deadline: null } }
+    this.publish(addr.meta(this.room), game.meta as unknown as RelayValue)
+    this.publish(addr.config(this.room), game.publishConfig ?? game.config)
+    this.publish(addr.roundIndex(this.room), 0)
+    this.publish(addr.roundState(this.room), 'ready')
+    this.publish(addr.roundDeadline(this.room), null)
+    this.publish(addr.phase(this.room), 'active')
+    this.publishDerivedIfAny(0)
+    this.publishAssignedIfAny(0)
+    this.emit()
+  }
+
+  /**
+   * Wipe what a previous run left on the relay: per-round content / reveal / answer,
+   * every input this host has seen, secret per-player content, standings, results and
+   * the drive command, plus the matching local state. Used by `nextGame` and by a
+   * `start()` after a reload that fell back to the lobby, where the old run is still
+   * retained (8h TTL): without it the new run's round 0 had the OLD answer key on the
+   * relay before its reveal, phones showed "Locked in" with last run's pick, and the
+   * host scored those picks. Every joined player's join index resets too, since a new
+   * game starts everybody at round 0 (a late joiner was locked out of rounds
+   * 0..N-1 of every later game).
+   */
+  /** A new game's run id, published before its round 0 so phones see it first. */
+  private mintRun(): void {
+    this.runId = `${this.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+    this.publish(addr.run(this.room), this.runId)
+  }
+
+  private clearPreviousRun(rounds: number): void {
+    // Inputs can name rounds past `rounds` (a previous run of a longer game).
+    let prevRounds = rounds
+    for (const key of this.inputs.keys()) {
+      const i = Number.parseInt(key.split(':')[0] ?? '', 10)
+      if (!Number.isNaN(i) && i + 1 > prevRounds) prevRounds = i + 1
+    }
     // Clear only what the previous game actually WROTE. The old form published a null
     // for every (round x player) pair, which is R*(3+2N) frames in one synchronous
     // loop: over 8,000 for a 20-round game with 200 phones, almost all of them for
@@ -1697,11 +1918,18 @@ export class RoomRuntime {
     // For those games the sweep therefore stays exhaustive; every other game skips it
     // entirely, which is what takes the cost off the common path.
     if (this.game?.assignContent) {
-      const pids = this.recentPlayers().map((p) => p.id)
+      // EVERY player this host has seen, not just the live roster: a kicked player or
+      // a phone asleep past the presence window still holds a retained secret, and
+      // would read the previous game's role/prompt on its return.
+      const pids = [...this.playersMap.keys()]
       for (let i = 0; i < prevRounds; i++) {
         for (const pid of pids) this.publish(addr.roundContentForPlayer(this.room, i, pid), null)
       }
     }
+    // Own-option lists this host wrote (anything older is run-stamped, and a phone
+    // ignores a list from another run).
+    for (const a of this.ownWrites) this.publish(a, null)
+    this.ownWrites.clear()
     this.publish(addr.standings(this.room), null)
     this.publish(addr.resultsSummary(this.room), null)
     this.publish(addr.controlCommand(this.room), null)
@@ -1712,26 +1940,27 @@ export class RoomRuntime {
     this.inputsVersion++
     this.audienceVotes.clear()
     this.runtimeContent.clear()
+    this.localContent.clear()
     this.perPlayerContent.clear()
+    this.ownOptions.clear()
     this.roundReveals.clear()
     this.derivedAnswers.clear()
     this.assignedRounds.clear()
     this.results = undefined
     this.standings = undefined
-    // Load + start the next game (re-enter active at round 0, regardless of phase).
-    this.game = game
-    this.config = game.config
-    this.meta = game.meta
-    this.state = { phase: 'active', round: { index: 0, state: 'ready', deadline: null } }
-    this.publish(addr.meta(this.room), game.meta as unknown as RelayValue)
-    this.publish(addr.config(this.room), game.publishConfig ?? game.config)
-    this.publish(addr.roundIndex(this.room), 0)
-    this.publish(addr.roundState(this.room), 'ready')
-    this.publish(addr.roundDeadline(this.room), null)
-    this.publish(addr.phase(this.room), 'active')
-    this.publishDerivedIfAny(0)
-    this.publishAssignedIfAny(0)
-    this.emit()
+    // A new game starts every joined player at round 0 (see the player-side half in
+    // `noticeNewGame`); the roster republishes because its signature includes it.
+    let rejoined = false
+    for (const [pid, p] of this.playersMap) {
+      if (p.joinedAtIndex !== 0) {
+        this.playersMap.set(pid, { ...p, joinedAtIndex: 0 })
+        rejoined = true
+      }
+    }
+    if (rejoined) {
+      this.rosterVersion++
+      this.maybePublishRoster()
+    }
   }
 
   /** Whether `actionType` is currently legal (drives which control the host shows). */

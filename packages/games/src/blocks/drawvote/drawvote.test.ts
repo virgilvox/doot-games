@@ -107,3 +107,20 @@ describe('drawvote revealSummary', () => {
     expect(summary.tallies[0]?.drawing).toEqual(draw(1))
   })
 })
+
+describe('drawvote revealSummary on a tie', () => {
+  it('crowns both drawings in a 1-1 tie', () => {
+    const { publish, answer } = derive(
+      new Map<string, unknown>([
+        ['A', draw(1)],
+        ['B', draw(2)],
+      ]),
+    )
+    const tie = new Map<string, DrawVoteInput>([
+      ['A', { choice: 'o1' }],
+      ['B', { choice: 'o0' }],
+    ])
+    const s = drawVoteBlock.revealSummary!({ content: publish, inputs: tie, answer, players }) as DrawVoteRevealSummary
+    expect([...s.winnerIds].sort()).toEqual(['o0', 'o1'])
+  })
+})

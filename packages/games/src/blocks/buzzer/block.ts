@@ -47,6 +47,8 @@ export const buzzerContentSchema = z.object({
   correct: z.number().int().default(0),
   points: z.number().int().positive().default(100).describe('What this question is worth. Raise it each question to escalate the stakes.'),
 })
+  // An index past the last option is an answer nobody can pick; -1 (redacted) passes.
+  .refine((c) => c.correct < c.options.length, { message: 'The correct answer must be one of the options.', path: ['correct'] })
 export type BuzzerContent = z.infer<typeof buzzerContentSchema>
 export interface BuzzerInput {
   choice: number | null

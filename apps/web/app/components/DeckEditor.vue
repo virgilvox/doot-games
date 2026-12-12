@@ -186,7 +186,9 @@ const canSave = computed(() => name.value.trim().length > 0 && columns.value.len
 function body() {
   return {
     name: name.value.trim(),
-    description: description.value.trim() || undefined,
+    // An empty string, not undefined: an update only leaves OMITTED fields alone, so
+    // undefined made a cleared description impossible to save.
+    description: description.value.trim(),
     kind: kind.value,
     visibility: visibility.value,
     remixable: remixable.value,

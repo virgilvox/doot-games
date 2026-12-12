@@ -16,7 +16,7 @@ import type { RelayValue } from '@doot-games/engine'
 import { injectDootRoom } from '@doot-games/engine/vue'
 import type { GameComposition, GamePlugin, StandardResults } from '@doot-games/sdk'
 import { ConfettiBurst, DButton, Icon, RoomTicket, RosterChips } from '@doot-games/ui'
-import { type Ref, computed, inject, onMounted, ref } from 'vue'
+import { type Ref, computed, inject, onMounted, ref, watch } from 'vue'
 import type { BingoContent } from '../../blocks/bingo/block'
 import GameResults from '../../runtime/GameResults.vue'
 import { type BingoSize, type Winner, bingoLeaderboard, callOrder, verifyClaim } from './logic'
@@ -74,6 +74,8 @@ function publishResult(over: boolean) {
 function startGame() {
   const pack = chosenPack.value
   if (!pack) return
+  restored = true // a fresh game in this mount: nothing to pick back up
+  heldClaims.clear() // claims seen so far were left by an earlier game
   pool.value = [...new Set(pack.items)]
   order.value = callOrder(seed.value, pool.value)
   calledCount.value = 0
@@ -85,7 +87,9 @@ function startGame() {
 }
 
 function callNext() {
-  if (allCalled.value) return
+  // An empty order (a reload that couldn't be rebuilt) must not publish an empty call
+  // list: that would wipe every phone's card.
+  if (allCalled.value || !order.value.length) return
   calledCount.value++
   publishCalls()
 }
@@ -110,18 +114,67 @@ function playAgain() {
   if (typeof window !== 'undefined') window.location.reload()
 }
 
+// A phone shouts bingo. Key: `claim/<pid>`. Re-derive their card from the seed and
+// verify the line against what has actually been called (host is the sole authority).
+function onClaim(key: string) {
+  const pid = key.split('/')[1]
+  if (!pid || wonPids.value.has(pid)) return
+  if (!verifyClaim(seed.value, pid, pool.value, size.value, calledSet.value)) return
+  winners.value = [...winners.value, { pid, name: rosterName(pid), place: winners.value.length + 1 }]
+  lastWinnerName.value = rosterName(pid)
+  confetti.value = true
+  publishResult(false)
+  if (typeof window !== 'undefined') setTimeout(() => (confetti.value = false), 2600)
+}
+
+// ── Host reload ──────────────────────────────────────────────────────────────
+// The engine resumes the running round, but the pack, call order and winners lived in
+// this component, so a reloaded caller had an empty order (and "Call next" published an
+// empty call list over every phone's card). Rebuild from the host's own retained
+// `setup`, `calls` and `result`; claims that land first are held and checked after.
+let restored = false
+const heldClaims = new Set<string>()
+const retained: { setup?: { packKey?: string; size?: number; pool?: string[] }; calls?: { calls?: string[] }; result?: { winners?: Winner[] } } = {}
+function tryRestore() {
+  if (restored || room.phase.value !== 'active' || order.value.length) return
+  const setupPool = retained.setup?.pool
+  if (!Array.isArray(setupPool) || !setupPool.length || !retained.calls) return
+  restored = true
+  if (retained.setup?.packKey) packKey.value = retained.setup.packKey
+  if (retained.setup?.size) size.value = retained.setup.size as BingoSize
+  pool.value = [...setupPool]
+  order.value = callOrder(seed.value, pool.value)
+  const calls = Array.isArray(retained.calls.calls) ? retained.calls.calls : []
+  // The order is seeded by the room, so it should match what was called; count only the
+  // matching prefix in case it doesn't.
+  let n = 0
+  while (n < calls.length && calls[n] === order.value[n]) n++
+  calledCount.value = n
+  winners.value = Array.isArray(retained.result?.winners) ? [...retained.result.winners] : []
+  for (const key of heldClaims) onClaim(key)
+  heldClaims.clear()
+}
+watch(() => room.phase.value, tryRestore)
+
 onMounted(() => {
-  // A phone shouts bingo. Key: `claim/<pid>`. Re-derive their card from the seed and
-  // verify the line against what has actually been called (host is the sole authority).
+  room.onExtra('setup', (v) => {
+    retained.setup = (v as typeof retained.setup) ?? undefined
+    tryRestore()
+  })
+  room.onExtra('calls', (v) => {
+    retained.calls = (v as typeof retained.calls) ?? undefined
+    tryRestore()
+  })
+  room.onExtra('result', (v) => {
+    retained.result = (v as typeof retained.result) ?? undefined
+    tryRestore()
+  })
   room.onExtra('claim/*', (_v, key) => {
-    const pid = key.split('/')[1]
-    if (!pid || wonPids.value.has(pid)) return
-    if (!verifyClaim(seed.value, pid, pool.value, size.value, calledSet.value)) return
-    winners.value = [...winners.value, { pid, name: rosterName(pid), place: winners.value.length + 1 }]
-    lastWinnerName.value = rosterName(pid)
-    confetti.value = true
-    publishResult(false)
-    if (typeof window !== 'undefined') setTimeout(() => (confetti.value = false), 2600)
+    if (!restored && room.phase.value !== 'lobby') {
+      heldClaims.add(key)
+      return
+    }
+    onClaim(key)
   })
 })
 </script>

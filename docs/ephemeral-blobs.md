@@ -106,6 +106,9 @@ contained by:
   (`uuid.ext`) so it cannot escape the prefix or inject S3 request syntax.
 - **Private objects**: nothing is world-readable; the app is the only reader.
 - **Rate limiting** (`eph:` bucket, 120/min/IP in `server/middleware/rate-limit.ts`).
+- **Byte budget**: at most 150 MB per IP per 5 minutes (`server/utils/byte-budget.ts`).
+  The request count alone let one IP store 120 x 5 MB a minute. Sized for a venue where
+  every phone shares one IP; a refused upload is not charged against the budget.
 - **Lifecycle TTL** as a cleanup backstop.
 
 ## Ephemerality (TTL)

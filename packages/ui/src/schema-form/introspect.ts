@@ -144,6 +144,10 @@ export function reindexAfterArrayEdit(prev: unknown, next: unknown, index: numbe
   const target = prev[index]
   const moved = next.indexOf(target)
   if (moved !== -1) return moved
+  // The marked option itself was deleted: clear the mark (-1) rather than quietly
+  // moving it onto a neighbour, which turned a wrong option into the answer. The
+  // editor then asks for the answer again.
+  if (next.length < prev.length) return -1
   return Math.min(index, Math.max(0, next.length - 1))
 }
 

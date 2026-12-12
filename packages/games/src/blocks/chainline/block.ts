@@ -82,6 +82,13 @@ export function cleanLine(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim().slice(0, 240)
 }
 
+/** The same tidy-up for a line still being TYPED: collapse whitespace and cap the
+ *  length, but keep a trailing space. Running `cleanLine` on every keystroke trimmed
+ *  the space the player had just typed, so "The cat sat" came out "Thecatsat". */
+export function typingLine(raw: string): string {
+  return raw.replace(/\s+/g, ' ').replace(/^ /, '').slice(0, 240)
+}
+
 export const chainlineBlock = defineBlock<ChainlineContent, ChainlineInput>({
   kind: 'chainline',
   name: 'Chain line',

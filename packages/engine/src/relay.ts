@@ -202,7 +202,14 @@ export function createClaspRelay(
   // Publish a value, offloading it to the Claim-Check store if it is too big to
   // fit a single CLASP frame. Returns a promise only on the offload path (which
   // must await the durable upload before the reference goes on the relay).
+  // Per-address publish counter. An offloaded value is set only after its upload
+  // finishes, so a later small publish to the same address (a null clear, a newer
+  // value) could land first and then be overwritten by the stale reference. Each
+  // publish takes a ticket; an upload that is no longer the latest drops its set.
+  const publishSeq = new Map<string, number>()
   const publishValue = (address: string, value: RelayValue, opts?: RelayPublishOptions): void | Promise<void> => {
+    const ticket = (publishSeq.get(address) ?? 0) + 1
+    publishSeq.set(address, ticket)
     // Gate on CLASP's true encoded size, not JSON length: number-heavy values
     // (drawings) encode larger than their JSON form.
     const size = claspEncodedSize(value)
@@ -218,6 +225,7 @@ export function createClaspRelay(
     return (async () => {
       const bytes = encodeValue(value)
       const url = await assets.upload(bytes, 'application/json')
+      if (publishSeq.get(address) !== ticket) return; // superseded while uploading
       client.set(address, { [BLOB_REF_KEY]: { url, n: bytes.length, ct: 'application/json' } }, opts)
     })()
   }

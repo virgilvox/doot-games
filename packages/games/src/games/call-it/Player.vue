@@ -20,8 +20,10 @@ const myId = computed(() => room.me.value.id)
 
 const call = ref<CallState | null>(null)
 const board = ref<LeaderRow[]>([])
-// Picks keyed by call index, rehydrated from the retained pick channel on (re)connect.
-const myPicks = ref<Record<number, number>>({})
+// Picks keyed by game nonce + call index, rehydrated from the retained pick channel on
+// (re)connect. The nonce keeps a previous game's call 1 from reading as this game's.
+const myPicks = ref<Record<string, number>>({})
+const pickKey = (g: string | null | undefined, i: number) => `${g ?? ''}:${i}`
 
 onMounted(() => {
   room.onExtra('call', (v) => {
@@ -33,13 +35,14 @@ onMounted(() => {
   // My own picks (retained per call) replay on subscribe, so a reconnect restores them.
   room.onExtra(`pick/*/${myId.value}`, (v, key) => {
     const i = Number(key.split('/')[1])
-    const choice = (v as { choice?: number } | null)?.choice
-    if (Number.isInteger(i) && Number.isInteger(choice)) myPicks.value = { ...myPicks.value, [i]: choice as number }
+    const p = v as { choice?: number; g?: string | null } | null
+    const choice = p?.choice
+    if (Number.isInteger(i) && Number.isInteger(choice)) myPicks.value = { ...myPicks.value, [pickKey(p?.g, i)]: choice as number }
   })
 })
 
 const phase = computed(() => call.value?.phase ?? null)
-const myPick = computed(() => (call.value ? myPicks.value[call.value.i] ?? null : null))
+const myPick = computed(() => (call.value ? myPicks.value[pickKey(call.value.g, call.value.i)] ?? null : null))
 const myRow = computed(() => board.value.find((r) => r.id === myId.value) ?? null)
 const amRight = computed(() => !!call.value && call.value.outcome != null && call.value.outcome === myPick.value)
 
@@ -56,8 +59,8 @@ const status = computed(() => {
 function pick(i: number) {
   const c = call.value
   if (!c || c.phase !== 'open') return
-  myPicks.value = { ...myPicks.value, [c.i]: i }
-  room.publishExtra(`pick/${c.i}/${myId.value}`, { choice: i })
+  myPicks.value = { ...myPicks.value, [pickKey(c.g, c.i)]: i }
+  room.publishExtra(`pick/${c.i}/${myId.value}`, { choice: i, g: c.g ?? null })
 }
 </script>
 

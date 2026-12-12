@@ -2,7 +2,7 @@
 /** Phone reveal for a Wager round: did your bet pay off? Shows the swing and the
  *  correct answer, computed from the player's own bet + choice. */
 import { computed } from 'vue'
-import type { WagerContent, WagerInput, WagerRevealSummary } from './block'
+import { type WagerContent, type WagerInput, type WagerRevealSummary, cleanBet } from './block'
 
 const props = defineProps<{
   content: WagerContent
@@ -12,7 +12,8 @@ const props = defineProps<{
 
 const answered = computed(() => props.myInput?.choice != null)
 const correct = computed(() => answered.value && props.myInput?.choice === props.reveal?.correctIndex)
-const bet = computed(() => props.myInput?.bet ?? 0)
+// The stake scoring actually used (an off-tier value is scored as the middle tier).
+const bet = computed(() => cleanBet(props.myInput?.bet))
 const answerLabel = computed(() => props.reveal?.correctLabel ?? '')
 </script>
 

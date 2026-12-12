@@ -5,7 +5,7 @@
  * the shared P1 tolerant matcher (fold + small typo), so "ice cream" finds
  * "Ice Cream". Pure + deterministic; the block's aggregate/reveal call this.
  */
-import { matchAnswer } from '../text-match'
+import { compactKey, matchAnswer } from '../text-match'
 
 export interface SurveyAnswer {
   text: string
@@ -22,25 +22,57 @@ export interface SurveyInput {
 }
 
 /**
+ * Which board answers one player's guesses found (board indices). Only the first
+ * `guessCount` distinct, non-empty guesses count, so a tampered phone can't send ten
+ * guesses on a three-guess board. Exact matches are settled first, so a guess that
+ * names a board answer outright gets THAT answer ("Peas" is Peas, not a typo of the
+ * higher-ranked "Pears"); a typo then only claims an answer nobody's guess named.
+ * Shared by the host's scoring and the phone's reveal so the two agree. Pure.
+ */
+export function surveyMatches(
+  board: SurveyAnswer[],
+  guesses: readonly (string | null | undefined)[] | undefined,
+  guessCount = Number.POSITIVE_INFINITY,
+): Set<number> {
+  const counted: string[] = []
+  const seen = new Set<string>()
+  for (const raw of guesses ?? []) {
+    if (counted.length >= guessCount) break
+    const g = (raw ?? '').trim()
+    const key = compactKey(g)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    counted.push(g)
+  }
+  const matched = new Set<number>()
+  const loose: string[] = []
+  for (const g of counted) {
+    const idx = board.findIndex((a, i) => !matched.has(i) && matchAnswer(g, [a.text], { fuzzy: false }))
+    if (idx >= 0) matched.add(idx)
+    else loose.push(g)
+  }
+  for (const g of loose) {
+    const idx = board.findIndex((a, i) => !matched.has(i) && matchAnswer(g, [a.text], { fuzzy: true }))
+    if (idx >= 0) matched.add(idx)
+  }
+  return matched
+}
+
+/**
  * Score one survey round against `board`. Returns each player's points (sum of the
- * distinct board answers they found) and, per board answer, how many players found
- * it (for the "survey says" reveal). A guess matches the highest-ranked board answer
- * it fits; a player never double-counts the same answer.
+ * distinct board answers they found, see `surveyMatches`) and, per board answer, how
+ * many players found it (for the "survey says" reveal). A player never double-counts
+ * the same answer.
  */
 export function scoreSurvey(
   board: SurveyAnswer[],
   inputs: Map<string, SurveyInput>,
+  guessCount = Number.POSITIVE_INFINITY,
 ): { scores: Map<string, number>; hits: number[] } {
   const scores = new Map<string, number>()
   const hits = board.map(() => 0)
   for (const [pid, input] of inputs) {
-    const matched = new Set<number>()
-    for (const guess of input?.guesses ?? []) {
-      const g = (guess ?? '').trim()
-      if (!g) continue
-      const idx = board.findIndex((a) => matchAnswer(g, [a.text], { fuzzy: true }))
-      if (idx >= 0) matched.add(idx)
-    }
+    const matched = surveyMatches(board, input?.guesses, guessCount)
     let pts = 0
     for (const i of matched) {
       pts += board[i]?.points ?? 0

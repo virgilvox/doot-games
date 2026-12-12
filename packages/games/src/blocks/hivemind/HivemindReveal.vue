@@ -5,7 +5,7 @@
  */
 import { Icon } from '@doot-games/ui'
 import { computed } from 'vue'
-import { type HivemindContent, type HivemindInput, type HivemindRevealSummary, normalizeAnswer } from './block'
+import { type HivemindContent, type HivemindInput, type HivemindRevealSummary, hiveKey } from './block'
 
 const props = defineProps<{
   content: HivemindContent
@@ -16,16 +16,16 @@ const props = defineProps<{
 const answered = computed(() => !!props.myInput?.text?.trim())
 // My cluster size is keyed by pid on the host, but the phone doesn't know its own
 // pid here; fall back to matching my normalized answer against the published
-// clusters (same normalization the host used).
-const myKey = computed(() => normalizeAnswer(props.myInput?.text ?? ''))
+// clusters (the same key the host clustered by).
+const myKey = computed(() => hiveKey(props.myInput?.text ?? ''))
 const myCluster = computed(() => {
   if (!answered.value || !props.reveal) return 0
-  const hit = props.reveal.clusters.find((c) => normalizeAnswer(c.label) === myKey.value)
+  const hit = props.reveal.clusters.find((c) => hiveKey(c.label) === myKey.value)
   return hit?.count ?? 1
 })
 const matchedOthers = computed(() => Math.max(0, myCluster.value - 1))
 const top = computed(() => props.reveal?.topLabel ?? '')
-const withHive = computed(() => answered.value && normalizeAnswer(top.value) === myKey.value)
+const withHive = computed(() => answered.value && hiveKey(top.value) === myKey.value)
 </script>
 
 <template>

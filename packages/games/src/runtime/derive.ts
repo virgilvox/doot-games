@@ -205,12 +205,42 @@ export function mergeLeaderboards(fragments: ResultsFragment[]): LeaderboardEntr
   const withBoard = fragments.filter((f) => f.leaderboard?.length)
   if (!withBoard.length) return undefined
   // A board in its own units (most-likely's nominations, wager's bankroll) is a
-  // standing in its own right but is not points, so it never adds to a scored game.
-  // It still stands alone when it is the only board there is, which is that block
-  // played as its own game.
+  // standing in its own right but is not points. Mixed with scored blocks it adds
+  // only its points reading (a bankroll's net win or loss), and nominations add
+  // nothing. With no scored block it stands alone, in its own units; two boards in
+  // different units are never added together.
   const scoring = withBoard.filter((f) => !f.leaderboardOwnScale)
-  const boards = (scoring.length ? scoring : withBoard).map((f) => f.leaderboard as LeaderboardEntry[])
-  if (boards.length === 1) return boards[0]
+  const convertible = withBoard.filter((f) => f.leaderboardOwnScale && f.pointsLeaderboard?.length)
+  if (!scoring.length && convertible.length < 2) {
+    return ((convertible[0] ?? withBoard[0]) as ResultsFragment).leaderboard
+  }
+  return sumBoards(pointsBoards(fragments))
+}
+
+/** Every board that is points: each scored block's board, plus the points reading
+ *  of an own-scale board that has one. */
+function pointsBoards(fragments: ResultsFragment[]): LeaderboardEntry[][] {
+  const out: LeaderboardEntry[][] = []
+  for (const f of fragments) {
+    const board = f.leaderboardOwnScale ? f.pointsLeaderboard : f.leaderboard
+    if (board?.length) out.push(board)
+  }
+  return out
+}
+
+/**
+ * The per-player board the TEAM roll-up sums: points only. A wager bankroll counts
+ * as its net (summing bankrolls gave every member 1000 for showing up, so a team's
+ * total was its headcount), and nominations do not count at all (being voted "most
+ * likely to" is not a win). Undefined when nothing in the game is points.
+ */
+export function teamBasis(fragments: ResultsFragment[]): LeaderboardEntry[] | undefined {
+  const boards = pointsBoards(fragments)
+  return boards.length ? sumBoards(boards) : undefined
+}
+
+function sumBoards(boards: LeaderboardEntry[][]): LeaderboardEntry[] {
+  if (boards.length === 1) return boards[0] as LeaderboardEntry[]
   const merged = new Map<string, { entry: LeaderboardEntry; details: string[] }>()
   for (const board of boards) {
     for (const e of board) {
@@ -307,29 +337,60 @@ export function teamCrownHeadline(teams?: TeamScore[]): string | null {
   return `${winners.length}-way tie: ${tieNames(winners)}`
 }
 
-/** Group rounds by block, run each block's aggregate, and merge the fragments. */
+/**
+ * A round's place among the game's SCORED rounds of the same block (rounds kept out
+ * of the results don't count), so its reveal can show the multiplier its score gets.
+ * Undefined for a round that is itself kept out of the results. Pure.
+ */
+export function blockRoundOf(
+  config: GameComposition,
+  index: number,
+): { position: number; count: number } | undefined {
+  const inst = config.rounds[index]
+  if (!inst || inst.inResults === false) return undefined
+  let position = 0
+  let count = 0
+  config.rounds.forEach((r, i) => {
+    if (r.block !== inst.block || r.inResults === false) return
+    if (i < index) position++
+    count++
+  })
+  return { position, count }
+}
+
+/**
+ * Group rounds by block, run each block's aggregate, and merge the fragments.
+ * `throughIndex` scores only rounds 0..throughIndex (the running standings) while
+ * still telling each block how many rounds of it the whole game has, so a "final
+ * round counts double" rule doubles the same round mid-game as at the end.
+ */
 export function scoreGame(
   plugin: GamePlugin,
   config: GameComposition,
   ctx: ScoreGameContext,
+  opts: { throughIndex?: number } = {},
 ): StandardResults {
-  const byKind = new Map<string, Array<{ index: number; content: unknown; group?: string }>>()
+  const through = opts.throughIndex ?? Number.POSITIVE_INFINITY
+  const byKind = new Map<string, { rounds: Array<{ index: number; content: unknown; group?: string }>; total: number }>()
   config.rounds.forEach((inst, index) => {
     // An author can exclude a round from the final results (e.g. a poll already
     // discussed live); it still plays, but contributes nothing to the board.
     if (inst.inResults === false) return
-    const arr = byKind.get(inst.block) ?? []
-    arr.push({ index, content: inst.content, group: inst.group })
-    byKind.set(inst.block, arr)
+    const entry = byKind.get(inst.block) ?? { rounds: [], total: 0 }
+    entry.total++
+    if (index <= through) entry.rounds.push({ index, content: inst.content, group: inst.group })
+    byKind.set(inst.block, entry)
   })
 
   const fragments: ResultsFragment[] = []
   for (const block of plugin.blocks) {
-    const rounds = byKind.get(block.kind)
-    if (!rounds?.length || !block.aggregate) continue
+    const entry = byKind.get(block.kind)
+    const rounds = entry?.rounds
+    if (!entry || !rounds?.length || !block.aggregate) continue
     fragments.push(
       block.aggregate({
         rounds,
+        totalRounds: entry.total,
         inputsFor: ctx.inputsFor,
         answerFor: (i) => ctx.answerKeys[i],
         players: ctx.players,
@@ -347,9 +408,10 @@ export function scoreGame(
   const awards = fragments.flatMap((f) => f.awards ?? [])
   const distributions = fragments.flatMap((f) => f.distributions ?? [])
   const stats = mergeStats([{ label: 'Players', value: ctx.players.length }, ...fragments.flatMap((f) => f.stats ?? [])])
-  // Teams (when on): roll the per-player board into team totals. The per-player
-  // board is kept too (the MVP is still per player); the headline crowns the team.
-  const teams = teamLeaderboard(leaderboard ?? [], ctx.players)
+  // Teams (when on): roll the per-player POINTS into team totals (`teamBasis`: a
+  // bankroll counts as its net, nominations not at all). The per-player board is kept
+  // too (the MVP is still per player); the headline crowns the team.
+  const teams = teamLeaderboard(teamBasis(fragments) ?? [], ctx.players)
 
   // Crown the winner(s) only when the top score is above zero (else "Nobody wins
   // at 0" reads oddly); co-crown a top-score tie; fall back to a block headline.
@@ -423,7 +485,7 @@ export function buildDeriveContent(
 ): (
   index: number,
   inputsFor: (i: number) => Map<string, unknown>,
-) => { publish: unknown; answer?: unknown } | undefined {
+) => { publish: unknown; answer?: unknown; local?: unknown; owners?: Record<string, string[]> } | undefined {
   return (index, inputsFor) => {
     const inst = config.rounds[index]
     if (!inst) return undefined
@@ -437,19 +499,49 @@ export function buildDeriveContent(
       const val = pickShare(srcInputs, fs.value ?? 'media', fs.pick ?? 'random', seededShuffle(`${seed}:${index}:shares`))
       const content = JSON.parse(JSON.stringify(inst.content ?? {})) as Record<string, unknown>
       if (val !== undefined && fs.field in content) content[fs.field] = val
-      return { publish: content }
+      // Publish the REDACTED round: this is an ordinary scored round (a guess with a
+      // shared photo), and its authored answer fields (`correct`, `revealImage`,
+      // `answers`) used to go out on the content address at round start, readable
+      // before the reveal (invariant #3). The key itself still comes from the static
+      // config; the host keeps the full round locally for its own views + summary.
+      const block = getBlock(plugin, inst.block)
+      const publish = block?.redactContent ? block.redactContent(content as never) : content
+      return { publish, local: content }
     }
     const block = getBlock(plugin, inst.block)
     if (!block?.derive) return undefined
     const sources = buildSources(plugin, config, index, inputsFor, getAnswerKey)
+    const players = getPlayers()
     const result = block.derive({
       content: inst.content,
       sources,
-      players: getPlayers(),
+      players,
       shuffle: seededShuffle(`${seed}:${index}`),
     })
-    return { publish: result.publish, answer: result.answer }
+    return { publish: result.publish, answer: result.answer, owners: ownersOf(result.answer, players) }
   }
+}
+
+/**
+ * Which options each player authored, from a judge round's withheld `authors` map
+ * (option id -> pid, which vote / split / fibvote / drawvote / photovote all keep).
+ * Every player gets an entry, an empty list included: "you wrote none of these" is
+ * what stops a phone falling back to hiding by text (Fib Finder drops a lie equal to
+ * the truth, and hiding the matching text hid the truth). Undefined when the block
+ * keeps no authors. Pure.
+ */
+export function ownersOf(answer: unknown, players: ScorePlayer[]): Record<string, string[]> | undefined {
+  const authors = (answer as { authors?: unknown } | null | undefined)?.authors
+  if (!authors || typeof authors !== 'object') return undefined
+  const owners: Record<string, string[]> = {}
+  for (const p of players) owners[p.id] = []
+  for (const [optionId, pid] of Object.entries(authors as Record<string, unknown>)) {
+    if (typeof pid !== 'string' || !pid) continue
+    const list = owners[pid] ?? []
+    list.push(optionId)
+    owners[pid] = list
+  }
+  return owners
 }
 
 /**
@@ -551,6 +643,7 @@ export function buildRevealSummary(
       answer: answerFor(index),
       players: getPlayers(),
       audienceVotes: audienceVotesFor?.(index),
+      blockRound: blockRoundOf(config, index),
     })
   }
 }

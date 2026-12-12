@@ -10,7 +10,7 @@
  * the real one-item-at-a-time experience.
  */
 import { injectDootRoom } from '@doot-games/engine/vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { TierContent, TierInput } from './block'
 import { DEFAULT_TIERS, textOn } from './logic'
 import type { TierShow } from './show'
@@ -22,11 +22,15 @@ const room = injectDootRoom()
 const show = ref<TierShow | null>(null)
 // Local optimistic picks for instant feedback (and so the editor preview highlights).
 const pending = ref<Record<string, number>>({})
+let stopShow: (() => void) | null = null
 onMounted(() => {
-  room.onExtra('tiershow', (v) => {
+  stopShow = room.onExtra('tiershow', (v) => {
     show.value = (v as TierShow | null) ?? null
   })
 })
+// Each tier round mounts this view afresh; without this every mount added a relay
+// subscription that lived until the room closed.
+onUnmounted(() => stopShow?.())
 
 const tiers = computed(() => props.content.tiers ?? DEFAULT_TIERS)
 const items = computed(() => props.content.items ?? [])

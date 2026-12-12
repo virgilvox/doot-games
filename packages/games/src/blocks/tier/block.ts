@@ -56,8 +56,8 @@ export const tierContentSchema = z.object({
     .int()
     .nonnegative()
     .nullable()
-    .default(60)
-    .describe('Seconds to build your board. Turn off for an untimed round.'),
+    .default(20)
+    .describe('Seconds to place EACH item (the show runs one item at a time). Turn off for an untimed round.'),
   tiers: z
     .array(tierDefSchema)
     .min(2)
@@ -76,7 +76,8 @@ export const tierContentSchema = z.object({
 })
   // Placements key by item id, so duplicate ids would merge two items' votes and
   // collide their list keys. Every first-party generator de-dupes; this guards a
-  // hand- or API-authored config (caught by validate_doot_game). Safe to refine:
+  // hand- or API-authored config (the editor's round check; MCP can't load this schema
+  // server-side, so a markdown spec relies on the parser de-duping). Safe to refine:
   // tier uses a custom Editor, so the schema is only ever parsed, never introspected.
   .superRefine((c, ctx) => {
     const seen = new Set<string>()

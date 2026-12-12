@@ -8,9 +8,10 @@
  * while `games`/`decks` `created_at` is epoch-ms integer. The "new in N days" cutoffs
  * are computed in each form accordingly.
  */
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, ne, or, sql } from 'drizzle-orm'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { adminEmailAllowlist } from './admin-config'
+import { capAfterAdminChange } from './moderation'
 import { type Visibility, appMeta, bookmarks, decks, games, useDb } from './db'
 
 // Writable view of better-auth's `user` table for the moderation columns.
@@ -250,6 +251,22 @@ export async function setUserBan(id: string, banned: boolean, reason?: string): 
   return (res.rowsAffected ?? 0) > 0
 }
 
+/** Sign an account out everywhere: delete its sessions and its Claude/MCP OAuth
+ *  access. Used when it is banned. Best-effort per table, never throws. */
+export async function endAllAccess(userId: string): Promise<void> {
+  const db = await useDb()
+  try {
+    await db.run(sql`DELETE FROM session WHERE userId = ${userId}`)
+  } catch (err) {
+    console.error(
+      '[doot] ending sessions after a ban failed:',
+      err instanceof Error ? err.message : String(err),
+    )
+  }
+  const { revokeOAuthAccess } = await import('./auth')
+  await revokeOAuthAccess(userId, 'ban')
+}
+
 // ── Game / deck moderation ───────────────────────────────────────────────────
 
 export interface AdminGameRow {
@@ -310,7 +327,11 @@ export async function listAllGames(
 /** Admin override of a game's visibility (e.g. take a game down to `private`). */
 export async function adminSetGameVisibility(id: string, visibility: Visibility): Promise<boolean> {
   const db = await useDb()
-  const res = await db.update(games).set({ visibility, updatedAt: Date.now() }).where(eq(games.id, id))
+  // A takedown also CAPS what the owner may set afterwards; restoring public clears it.
+  const res = await db
+    .update(games)
+    .set({ visibility, visibilityCap: capAfterAdminChange(visibility), updatedAt: Date.now() })
+    .where(eq(games.id, id))
   return (res.rowsAffected ?? 0) > 0
 }
 
@@ -386,7 +407,10 @@ export async function listAllDecks(opts: { q?: string; limit?: number } = {}): P
 /** Admin override of a deck's visibility. */
 export async function adminSetDeckVisibility(id: string, visibility: Visibility): Promise<boolean> {
   const db = await useDb()
-  const res = await db.update(decks).set({ visibility, updatedAt: Date.now() }).where(eq(decks.id, id))
+  const res = await db
+    .update(decks)
+    .set({ visibility, visibilityCap: capAfterAdminChange(visibility), updatedAt: Date.now() })
+    .where(eq(decks.id, id))
   return (res.rowsAffected ?? 0) > 0
 }
 
@@ -448,15 +472,23 @@ export async function ensureFirstAdmin(): Promise<void> {
     const allow = [...adminEmailAllowlist()]
     let target: TargetRow | undefined
     if (allow.length) {
-      // An explicitly allowlisted email is honored verbatim (even a test domain).
+      // An explicitly allowlisted email is honored verbatim (even a test domain), but
+      // only once it is VERIFIED (a completed password reset). Sign-up proves nothing,
+      // so an unverified match may be someone who registered the address first.
       const placeholders = sql.join(
         allow.map((e) => sql`${e}`),
         sql`, `,
       )
       const rows = (await db.all(sql`
-        SELECT id, email FROM user WHERE lower(email) IN (${placeholders}) ORDER BY createdAt ASC LIMIT 1
+        SELECT id, email FROM user
+        WHERE lower(email) IN (${placeholders}) AND emailVerified = 1
+        ORDER BY createdAt ASC LIMIT 1
       `)) as TargetRow[]
       target = rows[0]
+      // No fallback to "earliest account" when an allowlist is set: in the attack
+      // above, the earliest account IS the impostor. Wait for the real one to verify
+      // (a reset re-runs this bootstrap).
+      if (!target) return
     }
     if (!target) {
       // "First account" = first REAL account. Skip the RFC-2606 reserved test domains the
@@ -487,10 +519,15 @@ export async function ensureFirstAdmin(): Promise<void> {
 
 /** Increment a game's play count and stamp the time. Best-effort: a missing game
  *  is a no-op. Called when a host actually starts a room (leaves the lobby). */
-export async function recordPlay(id: string): Promise<void> {
+export async function recordPlay(id: string, requesterId: string | null = null): Promise<void> {
   const db = await useDb()
+  // The ping needs no account, so it must not let anyone with an id bump a PRIVATE
+  // game's stats: those only count when their owner hosts them.
+  const visible = requesterId
+    ? or(ne(games.visibility, 'private'), eq(games.ownerId, requesterId))
+    : ne(games.visibility, 'private')
   await db
     .update(games)
     .set({ playCount: sql`COALESCE(${games.playCount}, 0) + 1`, lastPlayedAt: Date.now() })
-    .where(eq(games.id, id))
+    .where(and(eq(games.id, id), visible))
 }

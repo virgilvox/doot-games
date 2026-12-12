@@ -7,6 +7,7 @@ import {
   type FibRevealSummary,
   fibBlock,
 } from './block'
+import { ownersOf } from '../../runtime/derive'
 
 const players: ScorePlayer[] = [
   { id: 'A', name: 'Ada', joinedAtIndex: 0 },
@@ -28,6 +29,23 @@ function deriveWith(inputs: Map<string, unknown>, truth = 'parliament') {
     shuffle: identityShuffle,
   })
 }
+
+describe('fibvote own options', () => {
+  it('a player whose lie WAS the truth owns no option, so their phone still shows the truth', () => {
+    const { publish, answer } = deriveWith(
+      new Map<string, unknown>([
+        ['A', { text: 'Parliament.' }], // dropped: it equals the truth
+        ['B', { text: 'flock' }],
+      ]),
+    )
+    const owners = ownersOf(answer, players)!
+    const flock = publish.options.find((o) => o.text === 'flock')!
+    expect(owners).toEqual({ A: [], B: [flock.id], C: [] })
+    // Hiding by text would have hidden the truth from Ada; by id she hides nothing.
+    const truthId = (answer as FibAnswer).truthId
+    expect(publish.options.filter((o) => !owners.A!.includes(o.id)).map((o) => o.id)).toContain(truthId)
+  })
+})
 
 describe('fibvote derive', () => {
   it('mixes the lies with the injected truth and withholds which option is true', () => {

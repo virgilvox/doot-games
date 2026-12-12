@@ -2,7 +2,8 @@
  * Hosting a game you do not OWN silently unscores the whole night.
  *
  * `/api/games/[id].get.ts` strips every answer key for a non-owner, and it does
- * that on the HOST read (`?for=play`) too. The host then loads a config whose
+ * that on the HOST read (`?for=play`) too (FIXED since: `configForReader` now
+ * serves the host read whole). The host then loaded a config whose
  * `correct` is -1 on every round, publishes that as its answer key, and grades
  * the room against it. Nobody is ever right, every board reads `0 / N`, and the
  * results page declines to crown anyone because the top score is zero.

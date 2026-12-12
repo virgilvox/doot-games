@@ -127,6 +127,11 @@ export function useDootRoom(options: UseDootRoomOptions) {
       void snapshot.value
       return runtime.roundRevealFor(roundIndex)
     },
+    // The option ids this player authored in a derived round (hide-your-own by id).
+    ownOptionsFor: (roundIndex: number) => {
+      void snapshot.value
+      return runtime.ownOptionsFor(roundIndex)
+    },
     answerKeyFor: (roundIndex: number) => {
       void snapshot.value
       return runtime.answerKeyFor(roundIndex)

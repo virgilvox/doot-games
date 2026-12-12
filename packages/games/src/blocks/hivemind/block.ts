@@ -18,7 +18,7 @@ import {
   z,
 } from '@doot-games/sdk'
 import { BASE_POINTS } from '../scoring'
-import { normalizeAnswer } from '../text-match'
+import { compactKey, normalizeAnswer } from '../text-match'
 import HivemindHost from './HivemindHost.vue'
 import HivemindPlayer from './HivemindPlayer.vue'
 import HivemindReveal from './HivemindReveal.vue'
@@ -59,18 +59,21 @@ export interface HivemindRevealSummary {
 }
 
 /** Re-exported from the shared `text-match` primitive (the canonical aggressive
- *  fold). Kept exported here so `HivemindReveal.vue` and the hivemind tests, which
- *  import it from this module, are unaffected. */
+ *  fold). Kept exported here so the hivemind tests, which import it from this
+ *  module, are unaffected. */
 export { normalizeAnswer }
+/** The key answers cluster by; the phone reveal matches its own answer with it. */
+export { compactKey as hiveKey }
 
-/** Cluster a round's inputs by normalized answer. Order: largest first, then by
- *  first appearance, so the reveal is deterministic. Empty answers are dropped. */
+/** Cluster a round's inputs by `compactKey` (accents, case, article, punctuation and
+ *  spaces folded, so "Café" and "cafe" are one answer). Order: largest first, then
+ *  by first appearance, so the reveal is deterministic. Empty answers are dropped. */
 export function clusterAnswers(inputs: Map<string, HivemindInput>): HiveCluster[] {
   const byKey = new Map<string, HiveCluster>()
   for (const [pid, input] of inputs) {
     const text = input?.text?.trim()
     if (!text) continue
-    const key = normalizeAnswer(text)
+    const key = compactKey(text)
     if (!key) continue
     const existing = byKey.get(key)
     if (existing) existing.pids.push(pid)

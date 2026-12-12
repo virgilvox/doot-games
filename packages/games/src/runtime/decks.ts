@@ -14,6 +14,7 @@
  * concern; `from` is preserved literally here. See docs/content-decks-plan.md.
  */
 import type { ContentPool, Deck, DeckUse, GamePlugin, GameComposition, RoundInstance } from '@doot-games/sdk'
+import { REDACTION_RULES } from '../catalog'
 import { getBlock, seededShuffle } from './derive'
 
 const MAX_ROUNDS = 50
@@ -335,6 +336,66 @@ function setPath(obj: unknown, path: string, value: unknown): boolean {
   return true
 }
 
+function getPath(obj: unknown, path: string): unknown {
+  let cur: unknown = obj
+  for (const part of path.split('.')) {
+    if (cur == null || typeof cur !== 'object') return undefined
+    cur = (cur as Record<string, unknown>)[part]
+  }
+  return cur
+}
+
+/**
+ * A deck cell is text or a number; the field it fills has a type of its own. Copying
+ * the cell raw put `{ correct: "B" }` or `{ correct: "Paris" }` into a guess round, so
+ * the reveal read "The answer was ." and nobody scored, and a "Correct (1 = first
+ * option)" column (the Decks by Doot convention) shifted every answer one option late.
+ *
+ * - An answer INDEX (`correct`, beside an `options` array) reads exactly like
+ *   `choiceFromRow`, the pool path: a number first (1-based when it is in range, the
+ *   documented deck convention, else 0-based), then an option's label
+ *   (case-insensitive).
+ * - Any other numeric field takes the number (commas stripped: "1,234").
+ * - A cell that resolves to nothing becomes `blank` when given (the field's redaction
+ *   blank, for an answer key), so the round reads as missing its answer and the lobby
+ *   warns, instead of quietly grading against option A. Otherwise the authored value.
+ * - Everything else (text, images) is copied as is. Pure.
+ */
+export function coerceBound(
+  content: unknown,
+  path: string,
+  authored: unknown,
+  raw: string | number,
+  blank?: unknown,
+): unknown {
+  // A redacted (or empty) cell stays missing, so `roundsMissingAnswerKey` still flags it.
+  if (raw == null) return raw
+  const fallback = blank !== undefined ? blank : authored
+  const parts = path.split('.')
+  const leaf = parts.pop()
+  const host = (parts.length ? getPath(content, parts.join('.')) : content) as Record<string, unknown> | undefined
+  const options = host?.options
+  if (leaf === 'correct' && Array.isArray(options)) {
+    const labels = options.map((o) =>
+      String(typeof o === 'object' && o !== null ? ((o as { label?: unknown }).label ?? '') : o).trim().toLowerCase(),
+    )
+    const text = String(raw).trim()
+    if (text === '') return fallback
+    const n = Number(text)
+    if (Number.isFinite(n)) {
+      const idx = n >= 1 && n <= labels.length ? n - 1 : n
+      return Number.isInteger(idx) && idx >= 0 && idx < labels.length ? idx : fallback
+    }
+    const byLabel = labels.indexOf(text.toLowerCase())
+    return byLabel >= 0 ? byLabel : fallback
+  }
+  if (typeof authored === 'number' && typeof raw !== 'number') {
+    const n = Number(String(raw).replace(/,/g, '').trim())
+    return String(raw).trim() !== '' && Number.isFinite(n) ? n : fallback
+  }
+  return raw
+}
+
 /** The k-th card from a deck under a stable per-(round, deck) seeded shuffle; cycles
  *  if k exceeds the row count. `undefined` for an empty/missing deck. */
 function drawRow(deck: Deck | undefined, seedKey: string, k: number): Record<string, string | number> | undefined {
@@ -351,6 +412,51 @@ function drawRow(deck: Deck | undefined, seedKey: string, k: number): Record<str
  * 50-round cap. `resolvedDecks` overrides the inline decks (the serve layer passes the
  * ref-resolved map); otherwise the config's inline decks are used.
  */
+/**
+ * `from` and `fromShares.from` are absolute indices into the AUTHORED rounds, so a
+ * `draw: N` round earlier in the game shifts every one of them (a judge built on
+ * round 3 then judged whichever copy landed at 3). Point each at the LAST copy of its
+ * source, which is also what the implicit "previous round" default resolves to for a
+ * judge placed straight after a drawn round. A drawn round's later copies keep their
+ * own implicit source: the round before the first copy, not the copy before them.
+ */
+function remapSourceIndices(
+  out: RoundInstance[],
+  authored: RoundInstance[],
+  firstOut: number[],
+  lastOut: number[],
+  derives: (block: string) => boolean,
+): void {
+  const moved = firstOut.some((o, i) => o !== i) || lastOut.some((o, i) => o !== i)
+  if (!moved) return
+  const map = (j: number) => (Number.isInteger(j) && j >= 0 && j < lastOut.length ? (lastOut[j] as number) : j)
+  authored.forEach((_r, i) => {
+    const first = firstOut[i] as number
+    const last = lastOut[i] as number
+    const prev = i > 0 ? (lastOut[i - 1] as number) : -1
+    for (let k = first; k <= last; k++) {
+      const cur = out[k]
+      if (!cur) continue
+      const next: RoundInstance = { ...cur }
+      let changed = false
+      if (cur.from) {
+        next.from = cur.from.map(map)
+        changed = true
+      } else if (k > first && prev >= 0 && derives(cur.block)) {
+        next.from = [prev]
+        changed = true
+      }
+      if (cur.fromShares) {
+        const src = cur.fromShares.from
+        if (src !== undefined) next.fromShares = { ...cur.fromShares, from: map(src) }
+        else if (k > first && prev >= 0) next.fromShares = { ...cur.fromShares, from: prev }
+        changed = true
+      }
+      if (changed) out[k] = next
+    }
+  })
+}
+
 export function resolveComposition(
   plugin: GamePlugin,
   config: GameComposition,
@@ -359,8 +465,13 @@ export function resolveComposition(
 ): GameComposition {
   const decks = resolvedDecks ?? inlineDecks(config.decks)
   const out: RoundInstance[] = []
+  // Where each AUTHORED round ended up: its copies run firstOut[i]..lastOut[i].
+  const firstOut: number[] = []
+  const lastOut: number[] = []
   config.rounds.forEach((r, i) => {
     const n = Math.max(1, Math.floor(r.draw ?? 1))
+    firstOut[i] = out.length
+    lastOut[i] = out.length + n - 1
     if (!r.pool && !r.bindings && n === 1) {
       out.push(r)
       return
@@ -382,15 +493,26 @@ export function resolveComposition(
         // Mode 1: clone the authored content, fill each bound field from its drawn row.
         const content = clone(r.content)
         const rowByDeck = new Map<string, Record<string, string | number> | undefined>()
+        const filled: Array<{ path: string; authored: unknown; raw: string | number }> = []
         for (const [fieldPath, ref] of Object.entries(r.bindings ?? {})) {
           if (!rowByDeck.has(ref.deck)) rowByDeck.set(ref.deck, drawRow(decks[ref.deck], `${seed}:${i}:${ref.deck}`, k))
           const val = rowByDeck.get(ref.deck)?.[ref.column]
-          if (val !== undefined) setPath(content, fieldPath, val)
+          if (val === undefined) continue
+          const authored = getPath(content, fieldPath)
+          if (setPath(content, fieldPath, val)) filled.push({ path: fieldPath, authored, raw: val })
+        }
+        // Coerce after EVERY binding has landed, so an answer index sees the options
+        // drawn from the same row.
+        const blanks = REDACTION_RULES[r.block] ?? {}
+        for (const f of filled) {
+          const leaf = f.path.split('.').pop() ?? f.path
+          setPath(content, f.path, coerceBound(content, f.path, f.authored, f.raw, blanks[leaf]))
         }
         out.push({ ...keep, content })
       }
     }
   })
+  remapSourceIndices(out, config.rounds, firstOut, lastOut, (b) => !!getBlock(plugin, b)?.derive)
   // Preserve config-level groups + settings (the rounds are resolved; decks are
   // intentionally consumed and dropped). Without this, combine-ratings, results
   // visibility, per-round standings, and the authored host defaults would be lost.

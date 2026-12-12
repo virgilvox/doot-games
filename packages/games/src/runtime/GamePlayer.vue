@@ -44,6 +44,29 @@ const config = computed<GameComposition | null>(
 const rounds = computed(() => config.value?.rounds ?? [])
 const index = computed(() => room.round.value.index)
 const state = computed(() => room.round.value.state)
+// A reveal view grades itself off the round's published summary, which can land a beat
+// after the state flips. Answer-keyed blocks always publish one, so they wait for it;
+// any other block with a summary waits a few seconds at most (some publish none).
+const revealWaitOver = ref(false)
+let revealWaitTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  [state, index],
+  ([s]) => {
+    if (revealWaitTimer) clearTimeout(revealWaitTimer)
+    revealWaitTimer = null
+    revealWaitOver.value = false
+    if (s === 'reveal') revealWaitTimer = setTimeout(() => (revealWaitOver.value = true), 3000)
+  },
+  { immediate: true },
+)
+const awaitingReveal = computed(
+  () =>
+    state.value === 'reveal' &&
+    !!block.value?.PlayerReveal &&
+    !!block.value.revealSummary &&
+    room.roundRevealFor(index.value) === undefined &&
+    (!!block.value.answerOf || !revealWaitOver.value),
+)
 const instance = computed(() => rounds.value[index.value] ?? null)
 const block = computed(() =>
   instance.value ? getBlock(props.plugin, instance.value.block) : undefined,
@@ -103,6 +126,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   if (cdTimer) clearInterval(cdTimer)
+  if (revealWaitTimer) clearTimeout(revealWaitTimer)
 })
 const roundTimer = computed(() =>
   block.value?.timerOf && content.value ? block.value.timerOf(content.value) : null,
@@ -333,9 +357,12 @@ function reloadPage() {
 
     <!-- A solo block (e.g. the item-by-item tier list) owns the whole active player
          view across its own internal phases; it injects the room and submits itself. -->
+    <!-- Keyed by round, so one tier round's pending picks never carry into the next.
+         Its reveal falls through to the block's PlayerReveal below. -->
     <component
-      v-else-if="isSolo && block.PlayerInput && content"
+      v-else-if="isSolo && block.PlayerInput && content && !(state === 'reveal' && block.PlayerReveal)"
       :is="block.PlayerInput"
+      :key="index"
       :content="content"
       :model-value="value"
       @update:model-value="value = $event"
@@ -373,8 +400,10 @@ function reloadPage() {
       <p v-if="hasAudio" class="audio-hint"><Icon name="mic" :size="16" /> Listen to the big screen</p>
       <component
         :is="block.PlayerInput"
+        :key="index"
         :content="content"
         :my-make-text="block.derive ? myMakeText : undefined"
+        :my-option-ids="block.derive ? room.ownOptionsFor(index) : undefined"
         v-model="value"
       />
       <button class="btn btn-primary btn-block btn-lg" :disabled="!canSubmit" @click="submit">
@@ -394,9 +423,17 @@ function reloadPage() {
       <h2>Time!</h2>
       <p>That's locked in. Watch the big screen for what's next.</p>
     </div>
+    <!-- An answer-keyed reveal grades itself off the published summary. That
+         summary can land a beat after the state flips (a big room's summary
+         offloads), and until it does the view read "Not quite. The answer was ." -->
+    <div v-else-if="content && awaitingReveal" class="big" role="status">
+      <h2>Revealing…</h2>
+      <p>Eyes on the big screen.</p>
+    </div>
     <component
       :is="block.PlayerReveal"
       v-else-if="state === 'reveal' && block.PlayerReveal && content"
+      :key="index"
       :content="content"
       :my-input="room.inputFor(index)"
       :reveal="room.roundRevealFor(index)"
@@ -409,7 +446,7 @@ function reloadPage() {
     <StandingsPeek
       v-if="showStandings && standings"
       :results="standings"
-      :me="room.me.value.name"
+      :me="room.me.value.id"
       :teams="teams"
       class="player-standings"
     />

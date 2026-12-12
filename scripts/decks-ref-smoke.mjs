@@ -105,13 +105,18 @@ check('inline' in (ownerDeck ?? {}), 'owner: reference resolved to inline')
 const ownerAns = ownerDeck?.inline?.rows?.[0]?.answer
 check(ownerAns === 'Paris', `owner: answer present in resolved deck (${ownerAns})`)
 
-// 5. NON-OWNER play read: ref inlined, answer column NULL
+// 5. NON-OWNER host read (?for=play): ref inlined WITH the answer, since whoever hosts
+//    has to grade the room (the relay still withholds it until each reveal).
 const otherView = await api(`/api/games/${gameId}?for=play`, { cookie: other })
 const otherDeck = otherView.json.config?.decks?.caps
-check('inline' in (otherDeck ?? {}), 'non-owner: reference resolved to inline')
+check('inline' in (otherDeck ?? {}), 'non-owner host: reference resolved to inline')
 const otherRow = otherDeck?.inline?.rows?.[0] ?? {}
-check(otherRow.answer === null, `non-owner: answer column withheld (null), got ${JSON.stringify(otherRow.answer)}`)
-check(otherRow.question === 'Capital of France?', 'non-owner: non-answer column (prompt) still present')
+check(otherRow.answer === 'Paris', `non-owner host: answer present to grade with, got ${JSON.stringify(otherRow.answer)}`)
+check(otherRow.question === 'Capital of France?', 'non-owner host: prompt column present')
+
+// 5b. NON-OWNER browse read (no ?for=play): no answer anywhere in what comes back.
+const browse = await api(`/api/games/${gameId}`, { cookie: other })
+check(!JSON.stringify(browse.json.config ?? {}).includes('Paris'), 'non-owner browse: answer not in the payload')
 
 // 6. fork auto-snapshot: the owner forks their own game; the referenced (private) deck
 //    should be SNAPSHOTTED into the fork (inline), not left as a live ref.

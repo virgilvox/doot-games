@@ -207,3 +207,32 @@ describe('createClaspRelay reconnection supervisor', () => {
     relay.close()
   })
 })
+
+describe('createClaspRelay offload ordering', () => {
+  it('a newer publish to an address wins over an older offloaded value still uploading', async () => {
+    const hub = new FakeHub()
+    const all: FakeClasp[] = []
+    let finishUpload: (url: string) => void = () => {}
+    const relay = createClaspRelay(
+      'wss://test',
+      {},
+      {
+        makeClient: () => new FakeClasp(hub, all),
+        assets: {
+          upload: () =>
+            new Promise<string>((resolve) => {
+              finishUpload = resolve
+            }),
+        } as never,
+      },
+    )
+    await relay.connect()
+    const big = { strokes: 'x'.repeat(80_000) }
+    const pending = relay.set('doot/R/round/0/content', big)
+    // The round is cleared (a next-game sweep) before the upload finishes.
+    relay.set('doot/R/round/0/content', null)
+    finishUpload('https://blob/stale')
+    await pending
+    expect(hub.store.get('doot/R/round/0/content')).toBeNull()
+  })
+})

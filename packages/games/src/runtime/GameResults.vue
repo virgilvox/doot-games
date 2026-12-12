@@ -211,7 +211,9 @@ onBeforeUnmount(() => {
          of only on the host's. -->
     <div v-if="compact" class="rgrid">
       <!-- The one thing this player came here to find out, before the room's board. -->
-      <section v-if="myResult" class="panel mine" :class="{ won: myResult.place === 1 }">
+      <!-- "won" needs a real win: first place on a positive score. At zero nobody placed,
+           so every phone would otherwise get the winner tint beside "No score". -->
+      <section v-if="myResult" class="panel mine" :class="{ won: myResult.ranked && myResult.score > 0 && myResult.place === 1 }">
         <p class="mine-kicker mono">Your result</p>
         <p v-if="myResult.ranked" class="mine-place">
           <span class="mine-ord">{{ ordinal(myResult.place) }}</span>

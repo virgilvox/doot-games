@@ -89,7 +89,7 @@ export const surveyBlock = defineBlock<SurveyContent, SurveyInput>({
 
   revealSummary: (ctx: RevealContext<SurveyContent, SurveyInput>): SurveyRevealSummary => {
     const board = boardOf(ctx.answer, ctx.content)
-    return { answers: board, hits: scoreSurvey(board, ctx.inputs as Map<string, SurveyInput>).hits }
+    return { answers: board, hits: scoreSurvey(board, ctx.inputs as Map<string, SurveyInput>, ctx.content.guessCount).hits }
   },
 
   aggregate: (ctx: BlockResultsContext<SurveyContent, SurveyInput>): ResultsFragment => {
@@ -99,7 +99,7 @@ export const surveyBlock = defineBlock<SurveyContent, SurveyInput>({
     for (const { index, content } of ctx.rounds) {
       const board = boardOf(ctx.answerFor(index), content)
       if (!topAnswer && board[0]) topAnswer = { prompt: content.prompt, text: board[0].text }
-      const { scores } = scoreSurvey(board, ctx.inputsFor(index) as Map<string, SurveyInput>)
+      const { scores } = scoreSurvey(board, ctx.inputsFor(index) as Map<string, SurveyInput>, content.guessCount)
       for (const [pid, s] of scores) {
         const t = byId.get(pid)
         if (!t || !isEligible(t.joinedAtIndex, index)) continue

@@ -27,6 +27,9 @@ export type CallPhase = 'open' | 'locked' | 'result'
  *  host resolves it (and stays null for a voided call); `tally` is filled at result so
  *  the room can see how it split. No player picks travel in this state. */
 export interface CallState {
+  /** This game's nonce: phones key their picks by it and echo it back, so picks an
+   *  earlier game left on the relay in this room never show as this game's. */
+  g?: string
   i: number
   phase: CallPhase
   prompt: string

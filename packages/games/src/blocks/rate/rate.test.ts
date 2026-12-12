@@ -169,3 +169,23 @@ describe('rate results always show what the room rated', () => {
     expect(frag?.distributions?.[0]?.title).toBe('Season 1')
   })
 })
+
+describe('rate ignores a NaN rating', () => {
+  it('NaN passes typeof "number" but must not count, complete a submit, or poison an average', () => {
+    const c = content()
+    expect(rateBlock.isComplete!(c, { ratings: { overall: Number.NaN } })).toBe(false)
+    expect(rateBlock.isComplete!(c, { ratings: { overall: 7 } })).toBe(true)
+    const frag = rateBlock.aggregate!(ctxFor([{ index: 0, content: c }], { 0: [{ overall: 8 }, { overall: Number.NaN }] }))
+    expect(frag.awards?.[0]?.value).toBe('8.0')
+    const reveal = rateBlock.revealSummary!({
+      content: c,
+      inputs: new Map([
+        ['a', { ratings: { overall: 6 } }],
+        ['b', { ratings: { overall: Number.NaN } }],
+      ]),
+      answer: undefined,
+      players: [],
+    }) as { categories: Array<{ avg: number; count: number }> }
+    expect(reveal.categories[0]).toMatchObject({ avg: 6, count: 1 })
+  })
+})

@@ -23,7 +23,7 @@ import { type ResultsFragment } from '@doot-games/sdk'
 import { crowdBloc, crowdChoiceCounts } from '../../runtime/crowd'
 import { safetyEntries } from '../safety'
 import { scaleReadTimer } from '../timing'
-import { liarPoints, roundMultiplier, truthFinderPoints } from '../scoring'
+import { aggregateMultiplier, liarPoints, truthFinderPoints } from '../scoring'
 import { voteOptionSchema } from '../vote/block'
 import FibHost from './FibHost.vue'
 import FibPlayer from './FibPlayer.vue'
@@ -229,7 +229,7 @@ export const fibBlock = defineBlock<FibContent, FibInput>({
       const safety = new Set(ans?.safety ?? [])
       const inputs = ctx.inputsFor(round.index)
       const counts = tally(round.content.options, inputs, authors, ctx.audienceVotesFor?.(round.index))
-      const mult = roundMultiplier(ri, ctx.rounds.length)
+      const mult = aggregateMultiplier(ri, ctx)
 
       // Truth-finders: each voter who picked the true option.
       for (const [pid, v] of inputs) {

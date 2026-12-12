@@ -156,6 +156,7 @@ function toggleNullableNumber(on: boolean) {
       :value="String(modelValue ?? 0)"
       @change="emit('update:modelValue', Number(($event.target as HTMLSelectElement).value))"
     >
+      <option v-if="typeof modelValue === 'number' && modelValue < 0" value="-1" disabled>Pick the right answer</option>
       <option v-for="(opt, i) in optionLabels" :key="i" :value="i">{{ opt }}</option>
     </select>
     <p class="sf-hint">Withheld from players until the reveal.</p>

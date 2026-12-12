@@ -6,7 +6,7 @@
  *
  * Scoring is self-scaling (no per-question difficulty knob): within a round, the
  * worst guess earns nothing and the rest earn by how close they are to it, with a
- * flat bullseye bonus to the single closest. So "how many ridges on a quarter?"
+ * flat bullseye bonus to the closest (every guess tied for closest gets it). So "how many ridges on a quarter?"
  * and "how far is the moon in km?" both score sensibly without tuning.
  */
 import { isEligible } from '@doot-games/engine'
@@ -18,12 +18,12 @@ import {
   promptText,
   z,
 } from '@doot-games/sdk'
-import { BASE_POINTS, roundMultiplier } from '../scoring'
+import { BASE_POINTS, aggregateMultiplier } from '../scoring'
 import BallparkHost from './BallparkHost.vue'
 import BallparkPlayer from './BallparkPlayer.vue'
 import BallparkReveal from './BallparkReveal.vue'
 
-/** A flat reward for the single closest guess, on top of the closeness curve, so
+/** A flat reward for the closest guess (each one, on a tie), on top of the closeness curve, so
  *  the closest player clearly wins the round even in a tight pack. */
 export const CLOSEST_BONUS = 250
 
@@ -59,7 +59,10 @@ export interface BallparkRevealSummary {
   answer: number | null
   unit: string
   marks: BallparkMark[]
+  /** The first closest guesser, kept for older readers. Prefer `closestPids`. */
   closestPid: string | null
+  /** Everyone tied for the closest guess (each takes the closest bonus). */
+  closestPids: string[]
   /** Dial bounds (min/max across the answer and all guesses, lightly padded). */
   lo: number
   hi: number
@@ -130,11 +133,13 @@ export const ballparkBlock = defineBlock<BallparkContent, BallparkInput>({
     const answer = (ctx.answer as { answer?: number | null } | undefined)?.answer ?? null
     const nameOf = (pid: string) => ctx.players.find((p) => p.id === pid)?.name ?? 'Someone'
     if (answer == null) {
-      return { answer: null, unit: ctx.content.unit, marks: [], closestPid: null, lo: 0, hi: 1 }
+      return { answer: null, unit: ctx.content.unit, marks: [], closestPid: null, closestPids: [], lo: 0, hi: 1 }
     }
     const errs = errorsOf(ctx.inputs, answer)
     const minErr = errs.length ? Math.min(...errs.map((e) => e.error)) : 0
-    const closest = errs.find((e) => e.error === minErr)
+    // Every guess level on the smallest error: the aggregate pays each of them the
+    // closest bonus, so the reveal crowns each of them too.
+    const closestPids = errs.filter((e) => e.error === minErr).map((e) => e.pid)
     const { lo, hi } = ballparkBounds(answer, errs.map((e) => e.value))
     return {
       answer,
@@ -142,7 +147,8 @@ export const ballparkBlock = defineBlock<BallparkContent, BallparkInput>({
       marks: errs
         .map((e) => ({ pid: e.pid, name: nameOf(e.pid), value: e.value }))
         .sort((a, b) => a.value - b.value),
-      closestPid: errs.length ? (closest?.pid ?? null) : null,
+      closestPid: closestPids[0] ?? null,
+      closestPids,
       lo,
       hi,
     }
@@ -168,7 +174,7 @@ export const ballparkBlock = defineBlock<BallparkContent, BallparkInput>({
       if (!errs.length) return
       const maxErr = Math.max(...errs.map((e) => e.error))
       const minErr = Math.min(...errs.map((e) => e.error))
-      const mult = roundMultiplier(ri, ctx.rounds.length)
+      const mult = aggregateMultiplier(ri, ctx)
       for (const e of errs) {
         const t = byId.get(e.pid)
         if (!t) continue

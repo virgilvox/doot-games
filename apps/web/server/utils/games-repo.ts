@@ -14,6 +14,7 @@ import { z } from '@doot-games/sdk'
 import { and, desc, eq, inArray, or } from 'drizzle-orm'
 import { type Visibility, bookmarks, games, useDb } from './db'
 import { loadDecksForServe } from './decks-repo'
+import { clampVisibility } from './moderation'
 import { authorsFor } from './users'
 
 const deckRefSchema = z.object({ deck: z.string().min(1).max(64), column: z.string().min(1).max(64) })
@@ -156,6 +157,8 @@ export interface SavedGame extends GameMeta {
   themeId: string
   ownerId: string | null
   visibility: Visibility
+  /** Admin takedown cap (utils/moderation.ts); shown to the owner only. */
+  visibilityCap?: Visibility | null
   config: SavedConfig
   createdAt: number
 }
@@ -294,6 +297,25 @@ export function redactConfigForViewer(config: SavedGame['config'], pluginId?: st
 }
 
 /**
+ * The config a given reader receives from `GET /api/games/:id`. The owner always gets
+ * it whole. A non-owner gets it whole only on the HOST read (`?for=play`): a host has
+ * to grade the room, and a redacted host publishes `correct: -1` / empty answer lists,
+ * so reveals show no answer and every board reads 0 (room Z2CP), while Quiz or Die,
+ * Faker, Wavelength and Fib Finder lose their content outright. Anyone may host any
+ * game they can open, so the keys were never secret from a determined host; invariant
+ * #3 is about the RELAY, and the engine keeps every key off it until its reveal.
+ * Browsing and editing reads (detail page, editor, fork preview) stay redacted.
+ */
+export function configForReader(
+  config: SavedGame['config'],
+  pluginId: string | undefined,
+  reader: { isOwner: boolean; forPlay: boolean },
+): SavedGame['config'] {
+  if (reader.isOwner || reader.forPlay) return config
+  return redactConfigForViewer(config, pluginId)
+}
+
+/**
  * Resolve every `{ ref: 'lib_…' }` deck use in a config to an inline snapshot by
  * loading the referenced library deck, so the client resolver only ever sees inline
  * decks (it stays reference-agnostic). Run on the **play** read path only (`?for=play`),
@@ -356,7 +378,8 @@ export async function updateGame(id: string, ownerId: string, input: GameInput):
     updatedAt: Date.now(),
   }
   if (input.themeId !== undefined) set.themeId = input.themeId
-  if (input.visibility !== undefined) set.visibility = input.visibility
+  if (input.visibility !== undefined)
+    set.visibility = clampVisibility(input.visibility, await gameVisibilityCap(id))
   if (input.forkable !== undefined) set.forkable = input.forkable
   if (input.description !== undefined) set.description = input.description.length ? input.description : null
   if (input.tags !== undefined) set.tags = input.tags.length ? JSON.stringify(input.tags) : null
@@ -433,7 +456,8 @@ export async function patchGameMeta(
   },
 ): Promise<boolean> {
   const set: Record<string, unknown> = {}
-  if (fields.visibility) set.visibility = fields.visibility
+  if (fields.visibility)
+    set.visibility = clampVisibility(fields.visibility, await gameVisibilityCap(id))
   if (typeof fields.forkable === 'boolean') set.forkable = fields.forkable
   if (fields.description !== undefined) set.description = fields.description.length ? fields.description : null
   if (fields.coverImage !== undefined) set.coverImage = fields.coverImage.length ? fields.coverImage : null
@@ -444,6 +468,17 @@ export async function patchGameMeta(
   const db = await useDb()
   const res = await db.update(games).set(set).where(and(eq(games.id, id), eq(games.ownerId, ownerId)))
   return (res.rowsAffected ?? 0) > 0
+}
+
+/** An admin takedown cap on this game, if any (owner writes are held under it). */
+async function gameVisibilityCap(id: string): Promise<Visibility | null> {
+  const db = await useDb()
+  const rows = await db
+    .select({ cap: games.visibilityCap })
+    .from(games)
+    .where(eq(games.id, id))
+    .limit(1)
+  return (rows[0]?.cap as Visibility | null | undefined) ?? null
 }
 
 /** Delete a saved game, owner only. Returns true if a row was deleted. */
@@ -518,6 +553,7 @@ export async function getGame(id: string, requesterId: string | null): Promise<S
     themeId: row.themeId,
     ownerId: row.ownerId,
     visibility,
+    visibilityCap: (row.visibilityCap as Visibility | null) ?? null,
     description: row.description,
     tags: parseTags(row.tags),
     coverImage: row.coverImage,

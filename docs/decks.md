@@ -99,19 +99,29 @@ There are two shapes of remixable game:
 In the game editor, open **Decks** in the side rail to add an inline deck or **link a
 library deck**, then on a round use **Pull from a deck**:
 
-- **Draw N**: play N rounds, a distinct row each (great for a 50-question set).
+- **Draw N**: play N rounds, a distinct row each (great for a 50-question set). The copies
+  push every later round down, so a judge round's source and a shared photo's Collect round
+  are remapped to the LAST copy of the round they named (the same round the default "the
+  round before" resolves to).
 - **Bind a field ← column**: fill a round's field from a column. Bind several — fields
   bound to the **same deck** in one draw share **one row**, so an image + prompt +
   answer stay correlated (they come from the same row).
 - An **answer column** (bound to a `guess` `correct`, `ballpark` `answer`, etc.) is
-  **withheld from non-owners** exactly like a normal answer key (the withholding
-  invariant holds for deck-sourced answers too).
+  treated exactly like a normal answer key: blanked on the browse/edit read for
+  non-owners, served whole to whoever HOSTS the game (a host has to grade the room),
+  and kept off the live relay until that round's reveal.
+- A bound cell is coerced to the field's type, the same way pool decks are read: an
+  answer index (`correct`) takes a number first (1 = first option, the deck convention),
+  else an option's label (case-insensitive); a numeric field takes the number (commas
+  allowed). An answer cell that resolves to nothing (a typo, an out-of-range number)
+  leaves that round without an answer, and the host lobby warns about it, rather than
+  quietly marking the first option correct.
 
-> **Keep answer decks private.** Redaction in the game serve path nulls an answer
-> column for non-owners, but a deck that is `unlisted` or `public` can be read
-> directly at `/api/decks/<id>`, which would reveal those answers. If a game binds a
-> deck's columns to answers, leave that deck **private** (a game can still reference
-> your own private deck; only the resolved game is shared, with answers withheld).
+> **Answers are not secret from a host.** Anyone who can open a game can host it, and
+> the host read carries the answers, so a public quiz's answers can be dug out of the
+> API by someone determined. What IS protected is the live room: phones and spectators
+> never see a round's answer on the relay before its reveal. A deck that is `unlisted`
+> or `public` can also be read directly at `/api/decks/<id>`.
 
 ## Authoring with markdown / MCP
 
