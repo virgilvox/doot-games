@@ -5,7 +5,10 @@ Snapshot of where Doot stands, for the next session or contributor. Pair with [`
 _Last updated: 2026-12-12. The default branch is `main` (every push to `main` deploys to
 prod via CI, no staging)._
 
-> **100-PLAYER PASS (2026-12-12).** The picture-night replay at 100 players (`BOTS=96`, bots
+> **100-PLAYER PASS (2026-12-12), SHIPPED.** Merged as PR #1 (`6c2dc7b`, merge `3aa132a`);
+> deploy run `49010212385` passed check, build, deploy and the prod smoke, and the served
+> bundles on doot.games contain every new-build string (tie note, `--ticket-code`, `poster`,
+> "Top rated ·", `--team-row-h`, `--mf-wcap`). The picture-night replay at 100 players (`BOTS=96`, bots
 > now connect in batches of 24) on a 1080p and a 720p host. It now keeps a ledger of every
 > answer sent and checks the TV against it at every round: the live "locked in" count, a
 > guess's "X of N got it", each poll option's count, a rating's average, count and
@@ -25,7 +28,18 @@ prod via CI, no staging)._
 > - The rate award label is "Top rated · <category>".
 > Open: in one of six 100-player runs the host stayed "connected" but heard nothing (0 players,
 > phones stuck in the lobby); not reproduced. A host-side watchdog (listen for its own ping,
-> reconnect when it stops) is the proposed fix, not built.
+> reconnect when it stops) is the proposed fix, not built; waiting on the owner's go-ahead.
+>
+> Private games at a live night: phones join by code/QR and never fetch the saved game
+> (`pages/play` has no `/api/games` call), so a private game plays fine as long as the TV is
+> signed in as its owner (a signed-out screen gets 404). Answers stay withheld on the relay
+> either way: the host reads the full config (`?for=play`) but publishes it stripped and sends
+> each key only at reveal.
+>
+> Content issues found in the owner's picture-night game (theirs to fix, not code): the
+> title slide's Discord image is dead, the Love Hertz answer image returns 403, 69 of 99
+> images are hotlinked (move them to uploads), a group is named "Honey Trouble13", and rate
+> rounds 4/10/19/40 have standings on.
 
 > **PICTURE-NIGHT PASS: A HOST'S FEEDBACK FROM A LIVE NIGHT, AND WHAT A FULL REPLAY OF THAT
 > GAME TURNED UP (2026-12-12).** Driven by `scripts/picture-night-smoke.mjs`: a saved 44-round
