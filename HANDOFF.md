@@ -6,8 +6,8 @@ _Last updated: 2026-12-11. The default branch is `main` (every push to `main` de
 prod via CI, no staging)._
 
 > **WHOLE-APP AUDIT: WHY REVEALS SHOWED NO ANSWER, AND WHAT ELSE WAS WRONG (2026-12-11).
-> FIXED IN THE WORKING TREE, NOT COMMITTED OR DEPLOYED.** 1097 tests (16 new, each written
-> to fail on the old code), every package typechecks.
+> SHIPPED: merged to `main` and deployed 2026-12-11.** 1192 tests pass (95 more than before; the
+> engine ones were each checked to fail on the old code), every package typechecks.
 >
 > **Why some games showed no correct answer on reveal. Four separate causes:**
 > - **A non-owner host got a redacted config** (the Z2CP cause, left open as a "product
@@ -55,7 +55,7 @@ prod via CI, no staging)._
 >   the ban guard; a malformed `@handle` is a 400, not a 500.
 >
 > **SECOND PASS (same day): an independent review of the diff above, then everything it
-> and the earlier "found, not fixed" list turned up. Also fixed, also uncommitted.**
+> and the earlier "found, not fixed" list turned up. Shipped in the same deploy.**
 > - **Admin and moderation.** The allowlist only promotes a VERIFIED email (a completed
 >   password reset verifies it), and so does the first-account bootstrap. A ban now covers
 >   `/mcp` writes and `/api/auth/update-user`, and revokes every session and OAuth token
@@ -116,10 +116,8 @@ prod via CI, no staging)._
 >   kind; the solo branch and TierReveal key and show correctly.
 >
 > **STILL OPEN.**
-> 1. **Check one real upload before deploying.** The signed content-length was verified
->    against aws4fetch's signer, not against DigitalOcean Spaces (no storage locally).
->    Upload one image in the editor on a staging-like setup; a 403 means Spaces wants the
->    old unsigned headers, and `presignUpload` (`utils/storage.ts`) is the one place to look.
+> 1. (Done before deploy: the new signed PUT was run from inside the prod container against
+>    the real bucket. Right size 200, wrong size 403, public GET 200, probe object deleted.)
 > 2. Spaces lifecycle rule for `rooms/` is still unset (infra notes).
 > 3. MCP can't check round content against each block's schema: every `block.ts` imports its
 >    views, so the server can't load the schemas. The parser clamps instead and a corpus test
@@ -131,9 +129,13 @@ prod via CI, no staging)._
 >    A scale decision. A broke player's phone still shows "-500" for a lost bet.
 > 6. Plausible, unconfirmed: a DrawCanvas teardown race; Split live tallies and Collect host
 >    photos are design questions. The plugin bridge (phase two) has no size cap.
-> - Browser-verified against `pnpm dev`: `host-reload`, `host-resume`, `session`,
->   `autolock` (needs `BASE_URL=http://localhost:3000`; it defaults to 3001) and `qod` all
->   green, 0 page errors. NOT yet checked by hand: a non-owner hosting a saved quiz end to end.
+> - Browser-verified against `pnpm dev`, all green with no page errors: answer, own-answer,
+>   host-reload, host-resume, session, autolock (needs `BASE_URL=http://localhost:3000`; it
+>   defaults to 3001), qod, decks-ref, pool-typed, bingo, call-it, cypher, tier-flow (run it
+>   with `node_modules/.bin/jiti`), survey, vote-read, wager, standings, teams, categories.
+>   Bingo and Call It clicked the shell's "End game" (a confirm dialog) instead of the game's;
+>   Cypher's vote stage never stops animating, so it now dispatches the click. All three were
+>   already failing before this work. A burst of smokes can 429 on auth: wait 30s, re-run.
 
 > **THE TWO OPEN DECISIONS, DECIDED (2026-09-07). SHIPPED + DEPLOYED as `769873c`
 > (CI `34171534169`, all four jobs green).**

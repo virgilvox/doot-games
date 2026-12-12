@@ -190,7 +190,7 @@ async function run() {
     if (tallySeen > 0) ok(`host received votes (live tally = ${tallySeen})`)
     else errors.push('host never received any votes (custom channel not delivering)')
 
-    await host.click('button:has-text("Reveal the winner")')
+    await host.locator('button:has-text("Reveal the winner")').dispatchEvent('click') // the vote stage never stops animating, so a normal click waits forever for "stable"
     await host.waitForSelector('button:has-text("Next battle"), button:has-text("Crown the MC")', { timeout: 60000 })
     ok('winner revealed; result card shown')
 
@@ -213,7 +213,7 @@ async function run() {
         const opt = p.locator('.vote-opt:not([disabled])').first()
         if (await opt.count()) await opt.click().catch(() => {})
       }
-      await host.click('button:has-text("Reveal the winner")')
+      await host.locator('button:has-text("Reveal the winner")').dispatchEvent('click') // the vote stage never stops animating, so a normal click waits forever for "stable"
       await host.waitForSelector('button:has-text("Next battle"), button:has-text("Crown the MC")', { timeout: 60000 })
     }
 
