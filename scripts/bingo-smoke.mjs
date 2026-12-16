@@ -1,10 +1,19 @@
 /**
- * Real-browser smoke of Bingo (the custom flow). Drives a host + 3 phones through:
- * start -> each phone gets a DISTINCT auto-marking card -> the host calls items off the
- * big screen -> a phone RELOADS mid-game and its marks come back (reconnect-safe) -> the
- * first to a line claims, the host VERIFIES it and crowns a winner -> end -> results.
- * Asserts distinct cards, reconnect keeps marks, and zero horizontal overflow at 390px
- * (phone) and 1440px (host). Run:  pnpm dev  then  node scripts/bingo-smoke.mjs
+ * Real-browser smoke of Bingo (the custom flow), both modes:
+ *
+ * WORDS mode: host + 3 phones -> start -> each phone gets a DISTINCT auto-marking
+ * card -> the host calls items off the big screen -> a phone RELOADS mid-game and its
+ * marks come back (reconnect-safe) -> the first to a line claims, the host VERIFIES it
+ * and crowns a winner -> end -> results.
+ *
+ * NUMBER mode (75-ball): host + 2 phones -> Numbers mode -> rolling/called two-step
+ * draws with the tumbler -> phones MANUAL-daub their called cells (haptics/SFX path)
+ * -> the host tracks the fastest daub -> a phone daubs a line and claims -> the host
+ * VERIFIES against its daub store -> end -> results with fastest-daub stats.
+ *
+ * Asserts distinct cards, reconnect keeps marks, manual daub marks + fastest-daub
+ * tracking, and zero horizontal overflow at 390px (phone) and 1440px (host).
+ * Run:  pnpm dev  then  node scripts/bingo-smoke.mjs
  */
 import { chromium } from 'playwright'
 
@@ -43,9 +52,30 @@ async function noOverflow(page, label) {
 }
 
 async function callNext(host) {
-  const b = host.locator('button:has-text("Call the")')
+  const b = host.locator('button:has-text("Call the"), button:has-text("Roll the")')
   if (await b.count()) await b.first().click().catch(() => {})
   await host.waitForTimeout(120)
+}
+
+/** Number mode: roll (drumroll + tumbler) then wait for the reveal to land. */
+async function rollNext(host) {
+  const b = host.locator('button:has-text("Roll the"), button:has-text("Reveal now")')
+  if (await b.count()) await b.first().click().catch(() => {})
+  // The roll runs ~1.8s; wait for the tumbler to appear then clear.
+  await host.waitForTimeout(300)
+  await host.locator('.tumbler').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {})
+  await host.waitForTimeout(150)
+}
+
+/** Tap every daubable cell on a phone (the pulsing "tap to daub" ones). */
+async function daubAll(page) {
+  const cells = page.locator('.cell.daubable')
+  const n = await cells.count()
+  for (let i = 0; i < n; i++) {
+    await cells.first().click({ force: true }).catch(() => {})
+    await page.waitForTimeout(60)
+  }
+  return n
 }
 
 async function run() {
@@ -132,6 +162,94 @@ async function run() {
     await host.locator('button:has-text("End game")').last().click()
     await host.waitForSelector('.results, .results-wrap', { timeout: 60000 })
     ok('host reached final results')
+
+    // ── NUMBER MODE (75-ball) ────────────────────────────────────────────────
+    step('Number mode: fresh room, host picks Numbers (75-ball)')
+    const host2 = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+    watch(host2, 'host2')
+    await host2.goto(`${BASE}/host/bingo`)
+    await host2.waitForSelector('.code', { timeout: 60000 })
+    const code2 = (await host2.textContent('.code')).trim()
+    ok(`room code = ${code2}`)
+    await host2.click('button:has-text("Numbers (75-ball)")')
+
+    const players2 = []
+    for (const name of ['Dee', 'Eli']) {
+      const p = await (await browser.newContext({ viewport: { width: 390, height: 780 } })).newPage()
+      watch(p, name)
+      await p.goto(`${BASE}/play/${code2}`)
+      await joinForm(p, name)
+      await p.waitForSelector("text=You're in", { timeout: 60000 })
+      players2.push(p)
+    }
+    ok('2 players in the number-mode lobby')
+
+    step('Start: 5x5 number cards dealt locally')
+    await host2.click('button:has-text("Start bingo")')
+    await host2.waitForSelector('button:has-text("Roll the first number")', { timeout: 60000 })
+    const cards2 = []
+    for (const p of players2) {
+      await p.waitForSelector('.grid .cell', { timeout: 60000 })
+      const cells = await p.locator('.grid .cell-t').allTextContents()
+      if (cells.length !== 25) errors.push(`number card not 5x5: ${cells.length} cells`)
+      cards2.push(cells.join('|'))
+    }
+    if (new Set(cards2).size === players2.length) ok('both 5x5 number cards are distinct')
+    else errors.push('number cards not distinct')
+    const colStrip = await players2[0].locator('.col-strip .col-h').count()
+    if (colStrip === 5) ok('phone shows the B-I-N-G-O column strip')
+    else errors.push(`column strip missing (${colStrip})`)
+
+    step('Two-step draw: roll shows the tumbler, then the number pops')
+    await rollNext(host2)
+    const bigNumber = await host2.locator('.big-number .bn-digit').textContent().catch(() => null)
+    if (bigNumber && /^\d+$/.test(bigNumber.trim()) && Number(bigNumber) >= 1 && Number(bigNumber) <= 75) {
+      ok(`first number revealed: ${bigNumber.trim()}`)
+    } else errors.push(`no valid revealed number (got ${bigNumber})`)
+
+    step('Manual daub: phones tap their called cells; un-daubed called cells pulse')
+    for (let round = 0; round < 6; round++) {
+      await rollNext(host2)
+      for (const p of players2) await daubAll(p)
+    }
+    const coveredNow = await players2[0].locator('.cell.covered').count()
+    if (coveredNow > 1) ok(`daubing marked ${coveredNow} cells on player 1 (free + tapped)`)
+    else errors.push(`manual daub marked nothing (got ${coveredNow})`)
+
+    step('Fastest daub: the host tracks a per-number record')
+    const fastTag = await host2.locator('.tag.fast').count()
+    if (fastTag) ok('host stage shows the fastest-daub tag')
+    else errors.push('no fastest-daub tag on the host stage')
+
+    step('Keep rolling + daubing until a line completes; claim; host verifies')
+    let claimer2 = null
+    for (let i = 0; i < 40 && !claimer2; i++) {
+      for (const p of players2) {
+        await daubAll(p)
+        if (await p.locator('.bingo-btn').count()) { claimer2 = p; break }
+      }
+      if (claimer2) break
+      await rollNext(host2)
+    }
+    if (!claimer2) errors.push('no player reached a claimable pattern in number mode')
+    else {
+      ok('a win pattern completed on daubed cells')
+      await claimer2.click('.bingo-btn')
+      await host2.waitForSelector('.winner-banner, .winners li', { timeout: 60000 })
+      ok('host verified the daub-backed claim and crowned a winner')
+    }
+
+    step('Number-mode overflow checks')
+    await noOverflow(players2[0], 'number player 390px')
+    await noOverflow(host2, 'number host 1440px')
+
+    step('End the number game -> results with fastest-daub stats')
+    await host2.locator('button:has-text("End game")').last().click()
+    await host2.waitForSelector('.results, .results-wrap', { timeout: 60000 })
+    const resultsText = await host2.locator('.results, .results-wrap').first().textContent()
+    if (/Fastest daub/i.test(resultsText || '')) ok('results include the fastest-daub stat')
+    else errors.push('results missing the fastest-daub stat')
+    ok('host reached final results (number mode)')
 
     console.log('')
     if (errors.length) {
