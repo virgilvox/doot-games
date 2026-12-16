@@ -10,25 +10,24 @@
  * a real game; they are minimal stubs that satisfy the block contract and give an
  * editor preview a meaningful card.
  *
- * The content is the show config: the card size (5, the canonical BINGO card) and
- * the media manifest (empty in v1 - everything is synthesized; real per-number
- * clips drop in later as URLs). Nothing is withheld at this layer: a bingo card is
- * public by nature (the fun is the race), it is dealt deterministically per player
- * from the room seed, and it never travels the relay, so there is no answer key to
- * redact.
+ * The content is the show config: the media manifest (empty in v1 - everything is
+ * synthesized; real per-number clips drop in later as URLs). Tickets are always the
+ * classic 90-ball 3x9 UK format, so there is no card size to configure. Nothing is
+ * withheld at this layer: a bingo ticket is public by nature (the fun is the race),
+ * it is dealt deterministically per player from the room seed, and it never travels
+ * the relay, so there is no answer key to redact.
  */
 import { type ResultsFragment, defineBlock, z } from '@doot-games/sdk'
 import { type PropType, defineComponent, h } from 'vue'
 
 const mediaSlotSchema = z.object({
-  number: z.string().describe("The number this slot is for, '1'..'75'."),
+  number: z.string().describe("The number this slot is for, '1'..'90'."),
   sfx: z.string().optional().describe('URL: replaces the synthesized reveal SFX for this number.'),
   videoUrl: z.string().optional().describe('URL: clip played on the host stage beside the number.'),
   musicUrl: z.string().optional().describe('URL: bed played during this number\u2019s draw.'),
 })
 
 export const partyBingoContentSchema = z.object({
-  size: z.number().int().min(3).max(5).default(5).describe('Card size (5 is the canonical BINGO card).'),
   media: z.array(mediaSlotSchema).default([]).describe('Per-number media manifest (URLs only); empty = all synthesized.'),
 })
 export type PartyBingoContent = z.infer<typeof partyBingoContentSchema>
@@ -38,15 +37,24 @@ export type PartyBingoContent = z.infer<typeof partyBingoContentSchema>
 export type PartyBingoInput = Record<string, never>
 
 const cell =
-  'aspect-ratio:1;display:flex;align-items:center;justify-content:center;border-radius:8px;font-weight:800;font-size:12px;background:var(--surface-2);border:var(--bd) solid var(--line-soft)'
+  'aspect-ratio:1;display:flex;align-items:center;justify-content:center;border-radius:6px;font-weight:800;font-size:11px;background:var(--surface-2);border:var(--bd) solid var(--line-soft)'
+const blankCell =
+  'aspect-ratio:1;display:flex;align-items:center;justify-content:center;border-radius:6px;border:var(--bd) dashed var(--line-soft);opacity:.4'
+
+// A representative 3x9 ticket for the editor preview: 5 numbers + 4 blanks per
+// row, the classic UK layout (blanks shown as dashed empty cells).
+const PREVIEW_ROWS = [
+  ['7', '', '18', '', '34', '', '52', '', '81'],
+  ['', '12', '', '45', '', '63', '', '77', ''],
+  ['3', '', '29', '', '58', '71', '', '', '90'],
+]
 
 const PartyBingoPreview = defineComponent({
   name: 'PartyBingoPreview',
   props: { content: { type: Object as PropType<PartyBingoContent>, default: () => ({}) } },
-  setup(props) {
-    return () => {
-      const size = props.content?.size ?? 5
-      return h(
+  setup() {
+    return () =>
+      h(
         'div',
         { style: 'display:flex;flex-direction:column;gap:14px;text-align:center;align-items:center' },
         [
@@ -64,22 +72,19 @@ const PartyBingoPreview = defineComponent({
               style:
                 'margin:0;font-size:15px;line-height:1.5;color:var(--ink-soft);max-width:34ch',
             },
-            `75-ball number bingo. Everyone gets a unique ${size} by ${size} card. Numbers roll in with a drumroll; tap your cells when the host calls them, and claim BINGO.`,
+            'Classic 90-ball UK bingo. Everyone gets a unique 3x9 ticket. Numbers roll in with a drumroll; tap your numbers when the host calls them, and claim BINGO.',
           ),
           h(
             'div',
-            { style: `display:grid;grid-template-columns:repeat(${size},1fr);gap:6px;width:min(220px,80%)` },
-            Array.from({ length: size * size }, (_, i) =>
-              h(
-                'span',
-                { style: cell },
-                i === Math.floor((size * size) / 2) && size % 2 === 1 ? 'FREE' : '',
+            { style: 'display:grid;grid-template-columns:repeat(9,1fr);gap:4px;width:min(340px,92%)' },
+            PREVIEW_ROWS.flatMap((row) =>
+              row.map((n) =>
+                h('span', { style: n ? cell : blankCell }, n),
               ),
             ),
           ),
         ],
       )
-    }
   },
 })
 
@@ -87,7 +92,7 @@ export const partyBingoBlock = defineBlock<PartyBingoContent, PartyBingoInput>({
   kind: 'partybingo',
   name: 'Party Bingo',
   contentSchema: partyBingoContentSchema,
-  defaultContent: () => ({ size: 5, media: [] }),
+  defaultContent: () => ({ media: [] }),
   defaultTimer: null,
   timerOf: () => null,
   emptyInput: () => ({}),

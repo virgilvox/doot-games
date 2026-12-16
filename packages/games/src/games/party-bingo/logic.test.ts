@@ -6,7 +6,6 @@ import {
   TICKET_COLS,
   TICKET_ROWS,
   type BingoTicket,
-  type WinPattern,
   bingoLeaderboard,
   buildTicket,
   callOrder,
@@ -442,5 +441,3 @@ describe('media manifest', () => {
   })
 })
 
-// Keep the WinPattern type referenced so a future rename surfaces here.
-export type _WinPattern = WinPattern

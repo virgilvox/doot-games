@@ -3,13 +3,13 @@
  * Party Bingo host, the big-screen caller. A custom-flow Host that parks the engine
  * on the single `partybingo` round and drives the whole game over the relay's
  * custom channels:
- *   - `/x/setup`  (host -> all, retained): size + pool + win patterns + auto-draw +
- *                  media manifest, so every phone deals the SAME per-player card it
- *                  would (cards are seeded by room+pid, never sent, so a reconnecting
- *                  phone re-derives its identical card).
+ *   - `/x/setup`  (host -> all, retained): pool + win patterns + auto-draw +
+ *                  media manifest, so every phone deals the SAME per-player ticket it
+ *                  would (tickets are seeded by room+pid, never sent, so a reconnecting
+ *                  phone re-derives its identical ticket).
  *   - `/x/draws`  (host -> all): `{phase:'rolling', seq}` ephemeral (drives the
  *                  tumbler) then `{phase:'called', draws, last, seq}` retained (the
- *                  growing drawn list; ~300 B at 75 numbers).
+ *                  growing drawn list; ~360 B at 90 numbers).
  *   - `/x/daub/<pid>` (phone -> host, retained key): a manual daub with client-clock
  *                  deltas; the host re-derives the phone's card from the seed and
  *                  verifies the number is genuinely on it AND drawn.
