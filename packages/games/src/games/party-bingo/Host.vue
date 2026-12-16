@@ -206,7 +206,7 @@ function publishResult(over: boolean) {
 
 function startGame() {
   // The Start tap is the host gesture: unlock the show audio here.
-  void audio.start({ ambient: soundOn.value });
+  void audio.start();
   audio.setMuted(!soundOn.value);
   restored = true; // a fresh game in this mount: nothing to pick back up
   heldClaims.clear(); // claims seen so far were left by an earlier game
@@ -301,7 +301,6 @@ function toggleAuto() {
 // Start), not just at game start.
 watch(soundOn, (on) => {
   audio.setMuted(!on);
-  audio.setAmbient(on);
 });
 
 // ── Cross-round champion (persists across "Play again" within this tab) ─────
@@ -567,7 +566,7 @@ onBeforeUnmount(() => {
       <div class="pick">
         <label class="cap-row">
           <input type="checkbox" v-model="soundOn" />
-          <span class="kicker">Show sound (synthesized)</span>
+          <span class="kicker">Sound effects (synthesized)</span>
         </label>
       </div>
 

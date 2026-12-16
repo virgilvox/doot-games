@@ -38,15 +38,13 @@ export interface PartyBingoSfx {
 }
 
 export interface PartyBingoAudio {
-  /** Boot the context (needs a prior user gesture) and optionally the ambient bed. */
-  start(opts?: { ambient?: boolean }): Promise<void>;
+  /** Boot the context (needs a prior user gesture). */
+  start(): Promise<void>;
   /** Resume a suspended context (e.g. after a tab returns to the foreground). */
   resume(): void;
   stop(): void;
   setMuted(muted: boolean): void;
   isMuted(): boolean;
-  /** Toggle just the ambient bed, leaving SFX audible. */
-  setAmbient(on: boolean): void;
   sfx: PartyBingoSfx;
 }
 
@@ -83,7 +81,6 @@ export function createPartyBingoAudio(): PartyBingoAudio {
       stop() {},
       setMuted() {},
       isMuted: () => true,
-      setAmbient() {},
       sfx: NOOP_SFX,
     };
   }
@@ -93,9 +90,6 @@ export function createPartyBingoAudio(): PartyBingoAudio {
   let sfxBus: GainNode | null = null;
   /** The currently playing per-number music bed, if any (for stopMusic). */
   let musicSource: AudioBufferSourceNode | null = null;
-  let ambientBus: GainNode | null = null;
-  let ambientNodes: Array<OscillatorNode | GainNode> = [];
-  let ambientOn = false;
   let muted = false;
 
   function ensure(): AudioContext | null {
@@ -152,41 +146,6 @@ export function createPartyBingoAudio(): PartyBingoAudio {
     g.connect(sfxBus as GainNode);
     src.start(at);
     src.stop(at + dur + 0.05);
-  }
-
-  function buildAmbient() {
-    const c = ensure();
-    if (!c || ambientBus || !ambientOn) return;
-    ambientBus = c.createGain();
-    ambientBus.gain.value = 0;
-    ambientBus.connect(master as GainNode);
-    // Two detuned oscillators through a slow-LFO'd lowpass: a very quiet pad.
-    const lp = c.createBiquadFilter();
-    lp.type = "lowpass";
-    lp.frequency.value = 320;
-    lp.Q.value = 1;
-    lp.connect(ambientBus);
-    for (const f of [110, 110.7, 164.8]) {
-      const o = c.createOscillator();
-      o.type = "triangle";
-      o.frequency.value = f;
-      const g = c.createGain();
-      g.gain.value = 0.33;
-      o.connect(g);
-      g.connect(lp);
-      o.start();
-      ambientNodes.push(o, g);
-    }
-    const lfo = c.createOscillator();
-    lfo.type = "sine";
-    lfo.frequency.value = 0.08;
-    const lfoGain = c.createGain();
-    lfoGain.gain.value = 90;
-    lfo.connect(lfoGain);
-    lfoGain.connect(lp.frequency);
-    lfo.start();
-    ambientNodes.push(lfo, lfoGain);
-    ambientBus.gain.linearRampToValueAtTime(0.05, c.currentTime + 2);
   }
 
   const sfx: PartyBingoSfx = {
@@ -456,7 +415,7 @@ export function createPartyBingoAudio(): PartyBingoAudio {
   };
 
   return {
-    async start(opts) {
+    async start() {
       try {
         if (!ctx) {
           const w = window as unknown as {
@@ -474,10 +433,6 @@ export function createPartyBingoAudio(): PartyBingoAudio {
           sfxBus.connect(master);
         }
         if (ctx.state === "suspended") await ctx.resume();
-        if (opts?.ambient) {
-          ambientOn = true;
-          buildAmbient();
-        }
       } catch {
         /* silent */
       }
@@ -502,14 +457,6 @@ export function createPartyBingoAudio(): PartyBingoAudio {
           }
           musicSource = null;
         }
-        for (const n of ambientNodes) {
-          if (n instanceof OscillatorNode) n.stop();
-          n.disconnect();
-        }
-        ambientNodes = [];
-        ambientBus?.disconnect();
-        ambientBus = null;
-        ambientOn = false;
       } catch {
         /* silent */
       }
@@ -526,16 +473,6 @@ export function createPartyBingoAudio(): PartyBingoAudio {
 
     isMuted() {
       return muted;
-    },
-
-    setAmbient(on) {
-      ambientOn = on;
-      try {
-        if (on) buildAmbient();
-        else if (ambientBus && ctx) ambientBus.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
-      } catch {
-        /* silent */
-      }
     },
 
     sfx,

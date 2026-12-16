@@ -12,11 +12,16 @@
  * card seed + drawn list, so a lost daub message costs only a stat, never the
  * card. Claims are verified host-side against the player's DAUBED set (a cell
  * counts only if the host saw a verified daub for it).
+ *
+ * Phone-first layout: the current call (number + British bingo call) is a big
+ * thumb-reachable hero at the BOTTOM of the screen, with a recent-calls strip
+ * above it, so a player never has to look up at the big screen. A screen wake
+ * lock (best-effort, graceful fallback) keeps the phone lit while the game runs.
  */
 import { injectDootRoom } from "@doot-games/engine/vue";
 import type { GamePlugin } from "@doot-games/sdk";
 import { Icon } from "@doot-games/ui";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import GameResults from "./GameResults.vue";
 import { createPartyBingoAudio } from "./audio";
 import {
@@ -70,10 +75,61 @@ const daubed = ref<Set<string>>(new Set());
 const drawAt = new Map<string, number>();
 const shakeIndex = ref<number | null>(null);
 let claimTimer: ReturnType<typeof setTimeout> | null = null;
+let shakeTimer: ReturnType<typeof setTimeout> | null = null;
 
 const patterns = computed<WinPattern[]>(() => setup.value?.winPatterns ?? ["line", "fullhouse"]);
 
+// ── Screen wake lock (best-effort) ──────────────────────────────────────────
+// A party phone that sleeps mid-game misses calls. The Wake Lock API is the
+// cheap, standards-based way to hold the screen on; it is unsupported on some
+// browsers (and denied when the battery is low), so everything fails graceful:
+// no lock, no error, just the phone's normal sleep behavior. Re-acquired when
+// the tab returns to the foreground (browsers release locks on hide).
+interface WakeSentinel {
+  released: boolean;
+  release(): Promise<void>;
+  addEventListener(type: "release", cb: () => void): void;
+  removeEventListener(type: "release", cb: () => void): void;
+}
+type WakeLockRequester = { wakeLock?: { request(type: "screen"): Promise<WakeSentinel> } };
+let wakeLock: WakeSentinel | null = null;
+let wakeWanted = false;
+
+async function acquireWakeLock() {
+  if (!wakeWanted) return;
+  const nav = typeof navigator !== "undefined" ? (navigator as unknown as WakeLockRequester) : null;
+  if (!nav?.wakeLock || wakeLock) return;
+  try {
+    wakeLock = await nav.wakeLock.request("screen");
+    if (!wakeWanted) {
+      // The game ended (or the component died) while the request was in flight.
+      wakeLock = null;
+      return;
+    }
+    wakeLock.addEventListener("release", () => {
+      wakeLock = null; // the browser released it (hidden tab, battery); re-acquire on visibility
+    });
+  } catch {
+    wakeLock = null; // denied or unsupported: the phone just sleeps normally
+  }
+}
+function releaseWakeLock() {
+  try {
+    wakeLock?.release();
+  } catch {
+    /* already released */
+  }
+  wakeLock = null;
+}
+function onVisibility() {
+  if (document.visibilityState === "visible") {
+    void acquireWakeLock();
+    audio.resume(); // mobile browsers suspend the context when the tab hides
+  }
+}
+
 onMounted(() => {
+  document.addEventListener("visibilitychange", onVisibility);
   room.onExtra("setup", (v) => {
     setup.value = (v as Setup | null) ?? null;
     claimed.value = false;
@@ -106,6 +162,14 @@ onMounted(() => {
   });
 });
 
+onBeforeUnmount(() => {
+  wakeWanted = false;
+  releaseWakeLock();
+  document.removeEventListener("visibilitychange", onVisibility);
+  if (claimTimer) clearTimeout(claimTimer);
+  if (shakeTimer) clearTimeout(shakeTimer);
+});
+
 const card = computed<BingoCard | null>(() => {
   const s = setup.value;
   if (!s) return null;
@@ -114,6 +178,10 @@ const card = computed<BingoCard | null>(() => {
 const drawnSet = computed(() => new Set(draws.value));
 const fi = computed(() => (card.value ? freeIndex(card.value.size) : null));
 const lastDraw = computed(() => (draws.value.length ? draws.value[draws.value.length - 1] : null));
+const lastCol = computed(() => (lastDraw.value ? columnOf(lastDraw.value) : null));
+const lastNick = computed(() => (lastDraw.value ? nicknameFor(lastDraw.value) : ""));
+/** The most recent calls, newest first, for the "recent" strip (max 6). */
+const recent = computed(() => [...draws.value].reverse().slice(0, 6));
 
 /** The covered set for pattern checks = this phone's daubed numbers (the
  *  optimistic mirror; the host re-verifies every daub before counting it). */
@@ -164,9 +232,13 @@ function daub(i: number) {
   if (!item) return;
   if (daubed.value.has(item)) return; // already daubed: no-op
   if (!drawnSet.value.has(item)) {
-    // Not called yet: shake + soft nope blip.
+    // Not called yet: shake + soft nope blip, so a mis-tap reads as feedback
+    // rather than a broken button.
     shakeIndex.value = i;
-    if (typeof window !== "undefined") setTimeout(() => { shakeIndex.value = null }, 450);
+    if (shakeTimer) clearTimeout(shakeTimer);
+    shakeTimer = setTimeout(() => {
+      shakeIndex.value = null;
+    }, 450);
     void audio.start().then(() => audio.sfx.nope());
     return;
   }
@@ -206,6 +278,12 @@ const lineSet = computed(() => {
   return new Set<number>();
 });
 const amWinner = computed(() => result.value?.winners.find((w) => w.pid === myId.value) ?? null);
+/** Someone else won while this phone is still playing (game not over). */
+const otherWinner = computed(() =>
+  result.value && !amWinner.value
+    ? (result.value.winners.find((w) => w.pid !== myId.value) ?? null)
+    : null,
+);
 
 const patternClaimText = computed(() => {
   if (winPattern.value === "fullhouse") return "Full house! Tap Bingo to claim it.";
@@ -260,6 +338,18 @@ watch(
     drawAt.clear();
   },
 );
+
+// Hold the screen awake while a game is actually running; release otherwise
+// (lobby, results, unmounted) so the phone sleeps normally between rounds.
+watch(
+  [() => room.phase.value, () => room.ready.value],
+  ([phase, ready]) => {
+    wakeWanted = ready === true && phase === "active";
+    if (wakeWanted) void acquireWakeLock();
+    else releaseWakeLock();
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -291,8 +381,6 @@ watch(
         <span v-for="l in ['B', 'I', 'N', 'G', 'O']" :key="l" class="col-h" :data-col="l">{{ l }}</span>
       </div>
 
-      <p class="callbar" role="status" aria-live="polite">{{ status }}</p>
-
       <ul class="grid" :style="{ gridTemplateColumns: `repeat(${card.size}, 1fr)` }" aria-label="Your bingo card">
         <li
           v-for="(item, i) in card.cells"
@@ -316,8 +404,42 @@ watch(
         </li>
       </ul>
 
+      <!-- The current call, big and thumb-reachable: number + column color +
+           British bingo call, so nobody has to look up at the big screen. -->
+      <div class="call-hero" :class="{ rolling }" :data-col="lastCol ?? ''" role="status" aria-live="polite">
+        <template v-if="rolling">
+          <span class="hero-dots" aria-hidden="true">•••</span>
+          <span class="hero-label">a number is rolling…</span>
+        </template>
+        <template v-else-if="lastDraw">
+          <span class="hero-num">
+            <span v-if="lastCol" class="hero-letter">{{ lastCol }}</span>
+            <span class="hero-digit">{{ lastDraw }}</span>
+          </span>
+          <span v-if="lastNick" class="hero-nick">&ldquo;{{ lastNick }}&rdquo;</span>
+          <span v-else class="hero-label">just called</span>
+        </template>
+        <template v-else>
+          <span class="hero-label">Waiting for the first number…</span>
+        </template>
+      </div>
+
+      <!-- Recent calls strip: the last few numbers, newest first, column-colored. -->
+      <div v-if="recent.length > 1" class="recent-strip" aria-label="Recent calls">
+        <span
+          v-for="(r, i) in recent"
+          :key="r + i"
+          class="recent-chip"
+          :class="{ latest: i === 0, [`col-${columnOf(r) ?? ''}`]: true }"
+        >{{ columnOf(r) ?? '' }}{{ r }}</span>
+      </div>
+
+      <p class="callbar" role="status" aria-live="polite">{{ status }}</p>
+
       <button v-if="winPattern && !claimed" class="btn btn-primary btn-block btn-lg bingo-btn" @click="claim"><Icon name="cheer" :size="20" /> Bingo!</button>
-      <p v-else class="hint">{{ claimed && !amWinner ? 'Checking your card...' : amWinner ? 'Nice. You called it first.' : 'Tap your cells when the host calls your numbers.' }}</p>
+      <p v-else-if="amWinner" class="hint won-hint">🎉 You called it — place #{{ amWinner.place }}. Watch the big screen.</p>
+      <p v-else-if="otherWinner" class="hint">{{ otherWinner.name }} got bingo! Keep playing for the next one.</p>
+      <p v-else class="hint">{{ claimed ? 'Checking your card...' : 'Tap your cells when the host calls your numbers.' }}</p>
     </template>
   </div>
 </template>
@@ -356,17 +478,55 @@ watch(
 .dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 999px; background: var(--primary-ink); opacity: 0.9; }
 .cell.free .dot, .cell.win .dot { background: var(--ink); }
 .cell.win { background: color-mix(in srgb, var(--c3) 32%, var(--surface-2)); border-color: var(--c3); color: var(--ink); box-shadow: 0 0 0 2px var(--c3) inset; }
+/* The current call: a big, glanceable hero below the card (thumb zone), with the
+   column letter tinted so B/I/N/G/O identity carries over from the big screen. */
+.call-hero {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 84px; padding: 10px 14px; border-radius: var(--radius);
+  background: var(--surface-2); border: var(--bd) solid var(--line-soft); text-align: center;
+}
+.call-hero[data-col='B'] { border-color: #d64545; }
+.call-hero[data-col='I'] { border-color: #e08a2e; }
+.call-hero[data-col='N'] { border-color: #3f9e5a; }
+.call-hero[data-col='G'] { border-color: #3d7fd6; }
+.call-hero[data-col='O'] { border-color: #8e5ad6; }
+.hero-num { display: inline-flex; align-items: baseline; gap: 8px; }
+.hero-letter { font-weight: 900; font-size: clamp(22px, 7vw, 30px); }
+.call-hero[data-col='B'] .hero-letter { color: #d64545; }
+.call-hero[data-col='I'] .hero-letter { color: #e08a2e; }
+.call-hero[data-col='N'] .hero-letter { color: #3f9e5a; }
+.call-hero[data-col='G'] .hero-letter { color: #3d7fd6; }
+.call-hero[data-col='O'] .hero-letter { color: #8e5ad6; }
+.hero-digit { font-weight: 900; font-size: clamp(34px, 11vw, 48px); line-height: 1; color: var(--ink); }
+.hero-nick { font-weight: 700; font-size: clamp(14px, 4.2vw, 17px); color: var(--ink-soft); }
+.hero-label { font-weight: 700; font-size: clamp(14px, 4.2vw, 17px); color: var(--ink-soft); }
+.hero-dots { font-weight: 900; font-size: 26px; letter-spacing: 0.2em; color: var(--ink-soft); animation: dots 1s ease-in-out infinite; }
+.call-hero.rolling .hero-digit { color: var(--ink-soft); }
+.recent-strip { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.recent-chip {
+  font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+  background: var(--surface-2); border: var(--bd) solid var(--line-soft); color: var(--ink-soft);
+}
+.recent-chip.latest { color: var(--ink); border-color: var(--line); background: var(--surface); }
+.recent-chip.col-B { color: #d64545; }
+.recent-chip.col-I { color: #e08a2e; }
+.recent-chip.col-N { color: #3f9e5a; }
+.recent-chip.col-G { color: #3d7fd6; }
+.recent-chip.col-O { color: #8e5ad6; }
 .bingo-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .hint { text-align: center; color: var(--ink-soft); font-weight: 600; font-size: 14px; }
+.won-hint { color: var(--ink); font-weight: 800; }
 .big { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 12px; }
 .big h2 { font-size: clamp(24px, 6.5vw, 34px); font-weight: 800; }
 .big p { color: var(--ink-soft); max-width: 30ch; line-height: 1.45; }
 @keyframes stamp { 0% { transform: scale(1.4) rotate(8deg); } 100% { transform: scale(1) rotate(0deg); } }
 @keyframes daub-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 25%, transparent); } }
 @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-3px); } }
+@keyframes dots { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .cell.daubable { animation: none; border-style: dashed; }
   .cell.covered .cell-t { animation: none; }
   .cell.shake { animation: none; }
+  .hero-dots { animation: none; }
 }
 </style>
