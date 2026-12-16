@@ -93,9 +93,9 @@ async function run() {
     const heroText = (await p1.textContent('.call-hero')).trim()
     if (!/\d/.test(heroText)) errors.push(`call hero after draws has no number: ${heroText}`)
     else ok(`call hero shows the current call: ${heroText.replace(/\s+/g, ' ').slice(0, 60)}`)
-    const chips = await p1.locator('.recent-chip').count()
-    if (chips < 2) errors.push(`recent strip missing (chips=${chips})`)
-    else ok(`recent-calls strip shows ${chips} chips`)
+    const chips = await p1.locator('.recent-strip .ball').count()
+    if (chips < 2) errors.push(`recent strip missing (balls=${chips})`)
+    else ok(`recent-calls strip shows ${chips} balls`)
 
     step('p1 daubs a called cell on its card')
     const daubable = p1.locator('.cell.daubable')
@@ -177,7 +177,8 @@ async function run() {
     await noOverflow(p2, 'p2 @390px')
 
     step('Host ends the game -> phones see results')
-    await host.click('button:has-text("End game")')
+    // The game's own End game (publishes results), not the shell header's.
+    await host.locator('button:has-text("End game")').last().click()
     await p1.waitForSelector('text=/Back to start/', { timeout: 20000 }).catch(async () => {
       step('p1 did not get results - checking what it shows')
       console.log('  p1 body:', (await p1.textContent('body')).replace(/\s+/g, ' ').slice(0, 200))

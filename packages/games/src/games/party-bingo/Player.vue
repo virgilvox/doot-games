@@ -26,6 +26,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import BingoBall from "./BingoBall.vue";
 import GameResults from "./GameResults.vue";
 import { createPartyBingoAudio } from "./audio";
+import { CLUE_EMOJI } from "./clues";
 import {
   type BingoTicket,
   type MediaSlot,
@@ -189,6 +190,10 @@ const lastNick = computed(() => (lastDraw.value ? nicknameFor(lastDraw.value) : 
 const lastClue = computed(() =>
   lastDraw.value ? mediaFor(setup.value?.media ?? [], lastDraw.value) : null,
 );
+/** Set when the clue picture fails to load; we then show the emoji fallback. */
+const clueFailed = ref(false);
+/** Emoji fallback for the current clue number (Twemoji-style glyph). */
+const clueEmoji = computed(() => (lastDraw.value ? (CLUE_EMOJI[lastDraw.value] ?? "") : ""));
 /** The most recent calls, newest first, for the "recent" strip (max 6). */
 const recent = computed(() => [...draws.value].reverse().slice(0, 6));
 
@@ -341,6 +346,10 @@ watch(
     drawAt.clear();
   },
 );
+// A new call resets the clue-picture error flag so the next clue retries its image.
+watch(lastDraw, () => {
+  clueFailed.value = false;
+});
 
 // Hold the screen awake while a game is actually running; release otherwise
 // (lobby, results, unmounted) so the phone sleeps normally between rounds.
@@ -419,12 +428,19 @@ watch(
           <div class="hero-ball-row">
             <BingoBall :number="lastDraw" size="md" class="hero-ball" />
             <img
-              v-if="lastClue"
+              v-if="lastClue && !clueFailed"
               class="hero-clue"
               :src="lastClue.image"
               :alt="`Clue for ${lastDraw}`"
               loading="lazy"
+              @error="clueFailed = true"
             />
+            <span
+              v-else-if="lastClue && clueFailed && clueEmoji"
+              class="hero-clue hero-clue-emoji"
+              role="img"
+              :aria-label="`Clue for ${lastDraw}`"
+            >{{ clueEmoji }}</span>
           </div>
           <span v-if="lastCol" class="hero-letter">col {{ lastCol }}</span>
           <span v-if="lastNick" class="hero-nick">&ldquo;{{ lastNick }}&rdquo;</span>
@@ -500,6 +516,10 @@ watch(
   width: clamp(56px, 18vw, 84px); height: clamp(56px, 18vw, 84px); object-fit: cover;
   border-radius: var(--radius); border: var(--bd) solid var(--line-soft);
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+}
+.hero-clue-emoji {
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: clamp(34px, 11vw, 52px); line-height: 1; background: var(--surface);
 }
 .hero-letter { font-weight: 800; font-size: clamp(14px, 4.5vw, 18px); color: var(--ink-soft); }
 .hero-nick { font-weight: 700; font-size: clamp(14px, 4.2vw, 17px); color: var(--ink-soft); }

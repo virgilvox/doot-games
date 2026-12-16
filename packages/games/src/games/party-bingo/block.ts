@@ -19,6 +19,7 @@
  */
 import { type ResultsFragment, defineBlock, z } from '@doot-games/sdk'
 import { type PropType, defineComponent, h } from 'vue'
+import { DEFAULT_CLUES } from './clues'
 
 const mediaSlotSchema = z.object({
   number: z.string().describe("The number this slot is for, '1'..'90'."),
@@ -90,7 +91,9 @@ export const partyBingoBlock = defineBlock<PartyBingoContent, PartyBingoInput>({
   kind: 'partybingo',
   name: 'Party Bingo',
   contentSchema: partyBingoContentSchema,
-  defaultContent: () => ({ media: [] }),
+  // Seed the built-in clue pictures (~1 in 4 numbers) so a fresh block already
+  // shows clue reveals; hosts can still paste their own manifest to override.
+  defaultContent: () => ({ media: DEFAULT_CLUES }),
   defaultTimer: null,
   timerOf: () => null,
   emptyInput: () => ({}),

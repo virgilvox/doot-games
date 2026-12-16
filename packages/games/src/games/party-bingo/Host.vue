@@ -31,6 +31,7 @@ import BingoBall from "./BingoBall.vue";
 import GameResults from "./GameResults.vue";
 import NumberTumbler from "./NumberTumbler.vue";
 import { createPartyBingoAudio } from "./audio";
+import { CLUE_EMOJI, DEFAULT_CLUES } from "./clues";
 import {
   DEFAULT_WIN_PATTERNS,
   type DaubEvent,
@@ -93,6 +94,8 @@ const mediaError = ref("");
 const setupMedia = ref<MediaSlot[]>([]);
 /** The clue picture for the number now showing (host stage), if it's a clue number. */
 const stageClue = ref<string | null>(null);
+/** Set when the clue picture fails to load; we then show the emoji fallback. */
+const stageClueFailed = ref(false);
 function parseMedia(text: string): MediaSlot[] {
   const slots: MediaSlot[] = [];
   const bad: string[] = [];
@@ -156,6 +159,8 @@ const called = computed(() => order.value.slice(0, calledCount.value));
 const drawnSet = computed(() => new Set(draws.value));
 const lastDraw = computed(() => (draws.value.length ? draws.value[draws.value.length - 1] : null));
 const lastDrawCol = computed(() => (lastDraw.value ? columnNumber(lastDraw.value) : null));
+/** Emoji fallback for the current clue number (Twemoji-style glyph). */
+const stageClueEmoji = computed(() => (lastDraw.value ? CLUE_EMOJI[lastDraw.value] ?? "" : ""));
 /** The traditional British bingo call for the number now showing ('' if none). */
 const lastNickname = computed(() => (lastDraw.value ? nicknameFor(lastDraw.value) : ""));
 const allCalled = computed(() => calledCount.value >= order.value.length && order.value.length > 0);
@@ -165,7 +170,10 @@ const fastestTonight = computed(() => fastestDaub(daubEvents.value));
 
 function publishSetup() {
   const pasted = parseMedia(mediaText.value);
-  setupMedia.value = pasted.length ? pasted : ((content.value?.media ?? []) as MediaSlot[]);
+  // Host-pasted manifest wins; else the block content's manifest; else the built-in
+  // default clue pictures (~1 in 4 numbers). Straight numbers are simply absent.
+  const blockMedia = (content.value?.media ?? []) as MediaSlot[];
+  setupMedia.value = pasted.length ? pasted : blockMedia.length ? blockMedia : DEFAULT_CLUES;
   room.publishExtra("setup", {
     pool: pool.value,
     autoDraw: autoDraw.value,
@@ -257,6 +265,7 @@ function revealNext() {
     if (cue) audio.sfx.nicknameCue(cue);
     const slot = mediaFor(setupMedia.value, n);
     stageClue.value = slot?.image ?? null;
+    stageClueFailed.value = false;
   }
   scheduleAuto();
 }
@@ -623,11 +632,15 @@ onBeforeUnmount(() => {
           &ldquo;{{ lastNickname }}&rdquo;
         </div>
         <img
-          v-if="stageClue"
+          v-if="stageClue && !stageClueFailed"
           class="stage-clue"
           :src="stageClue"
           :alt="`Clue for ${lastDraw}`"
+          @error="stageClueFailed = true"
         />
+        <div v-else-if="stageClue && stageClueFailed && stageClueEmoji" class="stage-clue stage-clue-emoji" role="img" :aria-label="`Clue for ${lastDraw}`">
+          {{ stageClueEmoji }}
+        </div>
       </template>
       <h1 v-else class="big-call dim">Tap "Roll the first number" to begin</h1>
     </div>
@@ -698,6 +711,7 @@ onBeforeUnmount(() => {
 .nickname-call { font-weight: 900; font-size: clamp(20px, 4.4vw, 44px); line-height: 1.1; color: var(--primary); animation: nickname-in 0.35s ease-out; max-width: 22ch; }
 @keyframes nickname-in { from { opacity: 0; transform: translateY(8px) scale(0.94); } to { opacity: 1; transform: none; } }
 .stage-clue { margin-top: 10px; width: clamp(140px, 24vw, 260px); height: clamp(140px, 24vw, 260px); object-fit: cover; border-radius: 16px; border: var(--bd) solid var(--line-soft); box-shadow: 0 8px 28px rgb(0 0 0 / 0.22); animation: nickname-in 0.35s ease-out; }
+.stage-clue-emoji { display: flex; align-items: center; justify-content: center; font-size: clamp(72px, 14vw, 150px); line-height: 1; background: var(--surface); }
 .bn-letter { font-weight: 800; font-size: clamp(20px, 3.5vw, 36px); color: var(--ink-soft); }
 .call-card.pop .big-number { animation: reveal-pop 0.4s ease-out; }
 .called-grid { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; max-width: 920px; }
