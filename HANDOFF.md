@@ -2082,6 +2082,33 @@ prod via CI, no staging)._
 >   host VERIFIES every claim by re-deriving that pid's card from the seed and checking `hasBingo`
 >   against the called set, so a tampered phone can't win. Built-in packs: Meeting / Party / Road
 >   Trip (brand-free, short items, 28-30 each). Placement-scored leaderboard.
+> - **Bingo number mode - interactive party bingo (2026-12-16, `feat/interactive-party-bingo`).**
+>   A second mode keyed off `setup.mode` ('numbers'; absent = 'words', so old clients are
+>   unaffected). Standard 75-ball US style: numbers 1-75 in B/I/N/G/O columns, canonical 5x5
+>   card (free center), the SAME seeded `buildCard` deal reused unmodified with the numbers as
+>   the pool. **Manual daub replaces auto-mark in this mode**: a cell is daubable iff its number
+>   is in the retained draws list; the player taps their own cells (haptics + synthesized tap
+>   SFX - the tap is the gesture that unlocks phone audio) and publishes `/x/daub/<pid>` with
+>   single-clock client deltas (`daubAt - drawAt`, skew-free) for fastest-daub stats. The host
+>   VERIFIES every daub (`verifyDaub`: card re-derivation + drawn-check, sub-50ms deltas clamped)
+>   and keeps a `Map<pid, Set<number>>` daub store rebuilt from retained `/x/daub/*` keys on host
+>   reload. Claims verify against the host-verified daub set (not the drawn set), across selectable
+>   win patterns: Line / Corners / Full house (`completedPattern`, default line + full house).
+>   Draws are a two-step reveal: `{phase:'rolling', seq}` ephemeral (drives the `NumberTumbler`
+>   slot-machine + synthesized drumroll) then `{phase:'called', draws, last, seq}` retained
+>   (~300 B at 75 numbers, far under the 64 KB frame cap). Optional auto-draw timer (2.5/5/10s,
+>   pausable; a tap during the roll reveals immediately). `/x/fast` (retained, throttled <=1/s)
+>   carries each new per-number fastest-daub record for the stage + phone stings. All SFX are
+>   synthesized Web Audio (`games/bingo/audio.ts`, gesture-lazy, SSR-guarded, zero assets); a
+>   `MediaSlot` manifest ({number, sfx?, videoUrl?, musicUrl?}) ships in `/x/setup` as `[]` in v1
+>   so real per-number media drops in later (URLs only, bytes never ride the relay). Results gain
+>   fastest-daub + daub-count stats. Words mode, `/x/calls`, auto-mark and the parked block are
+>   untouched; `bingo/logic.test` grew 18 -> 40 (columns, corners, full house, pattern selection,
+>   daub verification, fastest ranking, media lookup) and `scripts/bingo-smoke.mjs` gained a
+>   number-mode run (two-step draw, manual daub, fastest tag, verified claim, results stats).
+>   Number-mode channels: `/x/setup` (extended: mode, winPatterns, autoDraw, media), `/x/draws`
+>   (rolling ephemeral + called retained), `/x/daub/<pid>` (retained key per pid), `/x/fast`
+>   (retained), `/x/claim/<pid>` (extended: `{type}`), `/x/result` (extended: fastest, daubCount).
 > - **Call It** (`games/call-it/`, block `blocks/callit/`): host-resolved live predictions, the
 >   perfect second screen for a bar with a game already on the TV. The host poses a call (prompt +
 >   2-4 options, with ready-made option sets + example prompts), the room locks a pick (`/x/pick`),
