@@ -122,9 +122,45 @@ export function hasFullHouse(card: BingoCard, covered: ReadonlySet<string>): boo
   return card.cells.every((_, i) => isCovered(card, i, covered))
 }
 
-export type WinPattern = 'line' | 'corners' | 'fullhouse'
-export const WIN_PATTERNS: WinPattern[] = ['line', 'corners', 'fullhouse']
+export type WinPattern = 'line' | 'corners' | 'fullhouse' | 'twoline' | 'plus'
+export const WIN_PATTERNS: WinPattern[] = ['line', 'twoline', 'corners', 'plus', 'fullhouse']
 export const DEFAULT_WIN_PATTERNS: WinPattern[] = ['line', 'fullhouse']
+
+/** Human labels for the pattern picker. */
+export const WIN_PATTERN_LABELS: Record<WinPattern, string> = {
+  line: 'Line',
+  twoline: 'Two lines',
+  corners: 'Corners',
+  plus: 'Plus (X)',
+  fullhouse: 'Full house',
+}
+
+/** The two main diagonals (the "plus"/X shape on a square card). */
+export function plusIndices(size: number): number[] {
+  const out: number[] = []
+  for (let i = 0; i < size; i++) {
+    out.push(i * size + i)
+    out.push(i * size + (size - 1 - i))
+  }
+  return out
+}
+
+/** Are both main diagonals covered? The free center counts for both. */
+export function hasPlus(card: BingoCard, covered: ReadonlySet<string>): boolean {
+  const free = freeIndex(card.size)
+  const diag = (i: number): boolean =>
+    free !== null && i === free ? true : isCovered(card, i, covered)
+  for (let r = 0; r < card.size; r++) {
+    if (!diag(r * card.size + r)) return false
+    if (!diag(r * card.size + (card.size - 1 - r))) return false
+  }
+  return true
+}
+
+/** Are at least two distinct winning lines covered? */
+export function hasTwoLines(card: BingoCard, covered: ReadonlySet<string>): boolean {
+  return completedLines(card, covered).length >= 2
+}
 
 /** Does the card complete any of `patterns` against the covered set? Returns the
  *  first matching pattern (line wins ties: it is the classic claim). */
@@ -135,7 +171,9 @@ export function completedPattern(
 ): WinPattern | null {
   if (patterns.includes('line') && hasBingo(card, covered)) return 'line'
   if (patterns.includes('fullhouse') && hasFullHouse(card, covered)) return 'fullhouse'
+  if (patterns.includes('twoline') && hasTwoLines(card, covered)) return 'twoline'
   if (patterns.includes('corners') && hasCorners(card, covered)) return 'corners'
+  if (patterns.includes('plus') && hasPlus(card, covered)) return 'plus'
   return null
 }
 

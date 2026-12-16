@@ -19,11 +19,14 @@ import {
   hasBingo,
   hasCorners,
   hasFullHouse,
+  hasPlus,
+  hasTwoLines,
   isCovered,
   lines,
   mediaFor,
   placePoints,
   plausibleDaubMs,
+  plusIndices,
   rankFastest,
   verifyDaub,
   verifyPatternClaim,
@@ -249,6 +252,47 @@ describe('corners + full house', () => {
     expect(hasFullHouse(card3, new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']))).toBe(true)
     expect(hasFullHouse(card3, new Set(['a', 'b', 'c', 'd', 'f', 'g', 'h']))).toBe(false)
     expect(hasFullHouse(card3, new Set())).toBe(false)
+  })
+})
+describe('two lines + plus (X)', () => {
+  const card3: BingoCard = {
+    size: 3,
+    free: true,
+    cells: ['a', 'b', 'c', 'd', '', 'e', 'f', 'g', 'h'],
+  }
+
+  it('plusIndices is both diagonals', () => {
+    expect(plusIndices(3)).toEqual([0, 2, 4, 4, 8, 6])
+    expect(plusIndices(5)).toEqual([0, 4, 6, 8, 12, 12, 18, 16, 24, 20])
+  })
+
+  it('hasPlus needs both diagonals covered (free center counts)', () => {
+    // Main diag a,e,h; anti-diag c,e,g (f is the free center) -> covered {a,c,e,f,g,h}.
+    expect(hasPlus(card3, new Set(['a', 'c', 'e', 'f', 'g', 'h']))).toBe(true)
+    expect(hasPlus(card3, new Set(['a', 'g', 'h']))).toBe(false)
+    expect(hasPlus(card3, new Set(['b', 'd', 'f', 'g']))).toBe(false)
+  })
+
+  it('hasTwoLines needs two distinct complete lines', () => {
+    // Top row + middle row share the free center: two distinct lines.
+    expect(hasTwoLines(card3, new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']))).toBe(true)
+    // One row only.
+    expect(hasTwoLines(card3, new Set(['a', 'b', 'c']))).toBe(false)
+    // Diagonals only (no full row/col): not two LINES.
+    expect(hasTwoLines(card3, new Set(['a', 'c', 'g', 'h']))).toBe(false)
+  })
+
+  it('completedPattern detects twoline and plus', () => {
+    expect(completedPattern(card3, new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']), ['twoline'])).toBe('twoline')
+    expect(completedPattern(card3, new Set(['a', 'c', 'e', 'f', 'g', 'h']), ['plus'])).toBe('plus')
+    expect(completedPattern(card3, new Set(['a', 'c', 'e', 'g', 'h']), ['line'])).toBe('line')
+  })
+
+  it('verifyPatternClaim re-derives and verifies twoline/plus claims', () => {
+    const card = buildCard('ROOM', 'p_a', POOL, 3)
+    const covered = new Set(card.cells.filter((c) => c !== ''))
+    expect(verifyPatternClaim('ROOM', 'p_a', POOL, 3, covered, ['twoline'])).toBe('twoline')
+    expect(verifyPatternClaim('ROOM', 'p_b', POOL, 3, covered, ['plus'])).toBeNull()
   })
 })
 

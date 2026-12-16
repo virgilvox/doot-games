@@ -29,7 +29,9 @@ import {
   completedPattern,
   cornerIndices,
   freeIndex,
+  plusIndices,
 } from "./logic";
+import { nicknameFor } from "./nicknames";
 
 defineProps<{ plugin: GamePlugin }>();
 const room = injectDootRoom();
@@ -182,7 +184,14 @@ const lineSet = computed(() => {
   if (winPattern.value === "line") {
     return new Set(completedLines(card.value, daubedSet.value)[0] ?? []);
   }
+  if (winPattern.value === "twoline") {
+    const out = new Set<number>();
+    for (const line of completedLines(card.value, daubedSet.value).slice(0, 2))
+      for (const i of line) out.add(i);
+    return out;
+  }
   if (winPattern.value === "corners") return new Set(cornerIndices(card.value.size));
+  if (winPattern.value === "plus") return new Set(plusIndices(card.value.size));
   return new Set<number>();
 });
 const amWinner = computed(() => result.value?.winners.find((w) => w.pid === myId.value) ?? null);
@@ -190,6 +199,8 @@ const amWinner = computed(() => result.value?.winners.find((w) => w.pid === myId
 const patternClaimText = computed(() => {
   if (winPattern.value === "fullhouse") return "Full house! Tap Bingo to claim it.";
   if (winPattern.value === "corners") return "Corners complete! Tap Bingo to claim it.";
+  if (winPattern.value === "twoline") return "Two lines complete! Tap Bingo to claim it.";
+  if (winPattern.value === "plus") return "Plus (X) complete! Tap Bingo to claim it.";
   return "You have a line. Tap Bingo to claim it.";
 });
 
@@ -201,8 +212,10 @@ const status = computed(() => {
   if (lastDraw.value) {
     const col = columnOf(lastDraw.value);
     const label = col ? `${col}-${lastDraw.value}` : lastDraw.value;
+    const nick = nicknameFor(lastDraw.value);
+    const call = nick ? `${label} \u2014 \u201c${nick}\u201d` : label;
     const mine = card.value?.cells.includes(lastDraw.value);
-    return mine ? `Just called: ${label} - it's on your card, tap it!` : `Just called: ${label}`;
+    return mine ? `Just called: ${call} - it's on your card, tap it!` : `Just called: ${call}`;
   }
   return "Waiting for the first number...";
 });
