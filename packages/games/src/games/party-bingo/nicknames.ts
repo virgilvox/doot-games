@@ -1,9 +1,9 @@
 /**
- * The traditional British bingo calls ("bingo lingo") for 1-75, sourced from
+ * The traditional British bingo calls ("bingo lingo") for 1-90, sourced from
  * Wikipedia's "List of British bingo nicknames" (the classic Cockney rhyming
- * slang + visual calls). The game is 75-ball US-style, so the list is mapped
- * onto 1-75; the 76-90 calls (trombones, two fat ladies, top of the shop...)
- * are documented in NICKNAME_GAP_NOTE for a future 90-ball mode.
+ * slang + visual calls). The game is 90-ball, so the full 1-90 list is mapped:
+ * the iconic 76-90 calls (trombones, two fat ladies, top of the shop...) are all
+ * here.
  *
  * Each entry: the canonical call players chant, plus alternates worth showing.
  * Pure data + lookup, unit-tested.
@@ -25,9 +25,9 @@ export const NICKNAMES: Record<string, NicknameEntry> = {
   '5': { call: 'Man alive', alternates: ['Jack alive', 'Dead alive'] },
   '6': { call: 'Half a dozen', alternates: ['Tom Mix', "Choppin' sticks"] },
   '7': { call: 'Lucky', alternates: ["Gawd's in 'eaven"] },
-  '8': { call: 'Garden gate', alternates: ['One fat lady', 'Harry Tate'] },
+  '8': { call: 'Garden gate', alternates: ['Harry Tate'] },
   '9': { call: "Doctor's orders", alternates: ['Cough, cough!'] },
-  '10': { call: "Andy's den", alternates: ['Cocks an\' hen', 'Downing Street'] },
+  '10': { call: 'Downing Street', alternates: ["Andy's den", 'Cocks an\' hen'] },
   '11': { call: 'Legs eleven', alternates: ['Legs Eleven is innocent!'] },
   '12': { call: 'One dozen' },
   '13': { call: 'Unlucky for some' },
@@ -93,13 +93,22 @@ export const NICKNAMES: Record<string, NicknameEntry> = {
   '73': { call: 'Queen bee', alternates: ['Under the tree'] },
   '74': { call: 'Hit the floor', alternates: ['Candy store'] },
   '75': { call: 'Strive and strive' },
+  '76': { call: 'Trombones', alternates: ['Seventy-six trombones', 'Wah-wah!'] },
+  '77': { call: 'Two little crutches', alternates: ['Sunset Strip'] },
+  '78': { call: '39 more steps', alternates: ["Heaven's gate"] },
+  '79': { call: 'One more time', alternates: ['One away from 80'] },
+  '80': { call: 'Eight and a zero', alternates: ['Eight dozen'] },
+  '81': { call: 'Stop and run', alternates: ['81st minute'] },
+  '82': { call: 'Straight on through', alternates: ['82nd Airborne'] },
+  '83': { call: 'Time for tea', alternates: ['Cup of tea'] },
+  '84': { call: 'Give me more', alternates: ['84 Charing Cross Road'] },
+  '85': { call: 'Staying alive', alternates: ["Stayin' Alive"] },
+  '86': { call: 'Between the sticks', alternates: ['86th minute'] },
+  '87': { call: 'Torquay in Devon', alternates: ['Seaside pier'] },
+  '88': { call: 'Two little eights', alternates: ['Double eight'] },
+  '89': { call: 'Nearly there', alternates: ['Almost there'] },
+  '90': { call: 'Top of the shop', alternates: ['Final end', 'King of the castle'] },
 }
-
-/** The 76-90 calls exist on the Wikipedia list but this game is 75-ball; noted
- *  here so a future 90-ball mode can pick them up without re-researching. */
-export const NICKNAME_GAP_NOTE =
-  'Calls 76-90 (76 trombones, 88 two fat ladies, 90 top of the shop...) are ' +
-  'out of range for 75-ball and intentionally not mapped.'
 
 /** The canonical call for a number ('' when out of range / unknown). */
 export function nicknameFor(n: string | number): string {
@@ -113,9 +122,9 @@ export function nicknameAlternates(n: string | number): string[] {
   return NICKNAMES[key]?.alternates ?? []
 }
 
-/** Every number 1-75 has a call (the test enforces this). */
+/** Every number 1-90 has a call (the test enforces this). */
 export function nicknameCoverage(): { missing: string[]; total: number } {
   const missing: string[] = []
-  for (let i = 1; i <= 75; i++) if (!NICKNAMES[String(i)]?.call) missing.push(String(i))
-  return { missing, total: 75 }
+  for (let i = 1; i <= 90; i++) if (!NICKNAMES[String(i)]?.call) missing.push(String(i))
+  return { missing, total: 90 }
 }

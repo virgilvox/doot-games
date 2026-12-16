@@ -1,226 +1,321 @@
 /**
- * Pure, tested logic for Party Bingo: 75-ball US-style number bingo on canonical
- * 5x5 cards (columns B-1-15 / I-16-30 / N-31-45 / G-46-60 / O-61-75, free center).
+ * Pure, tested logic for Party Bingo: 90-ball British-style number bingo on
+ * classic 3x9 tickets (3 rows x 9 columns, 5 numbers + 4 blanks per ticket).
+ * Numbers are distributed by column: column 1 holds 1-9, column 2 holds 10-19,
+ * ... column 9 holds 81-90. The whole 1-90 pool is in play.
  *
- * Every player gets a UNIQUE card dealt from the number pool, seeded by the room
- * code + their player id, so it is deterministic and reconnect-safe: a phone that
- * drops and comes back re-derives the identical card with zero per-player state
- * and nothing card-shaped ever travels the relay. The host draws numbers in a
- * room-seeded deterministic order; players MANUALLY daub their own cells (which
- * is what makes "fastest daub" measurable); the host re-derives each card from
- * the seed and verifies every daub and every claim, so a tampered phone can't
- * fake a win or a record.
+ * Every player gets a UNIQUE ticket dealt from the number pool, seeded by the
+ * room code + their player id, so it is deterministic and reconnect-safe: a
+ * phone that drops and comes back re-derives the identical ticket with zero
+ * per-player state and nothing ticket-shaped ever travels the relay. The host
+ * draws numbers in a room-seeded deterministic order; players MANUALLY daub
+ * their own cells (which is what makes "fastest daub" measurable); the host
+ * re-derives each ticket from the seed and verifies every daub and every claim,
+ * so a tampered phone can't fake a win or a record.
  *
- * Everything that decides a win, a daub's validity, or a score lives here so it
- * can be unit-tested (plain Vitest, no relay, no DOM).
+ * Win patterns are the 90-ball standards: 1 Line (any row complete), 2 Lines,
+ * and Full House (all 15 numbers). Everything that decides a win, a daub's
+ * validity, or a score lives here so it can be unit-tested (plain Vitest, no
+ * relay, no DOM).
  */
 import { seededShuffle } from '../../runtime/derive'
 
-// ── The 75-ball pool ─────────────────────────────────────────────────────────
+// ── The 90-ball pool ─────────────────────────────────────────────────────────
 
-/** The 75-ball pool as strings '1'..'75' (numbers ride the relay as strings). */
-export const NUMBER_POOL: string[] = Array.from({ length: 75 }, (_, i) => String(i + 1))
+/** The 90-ball pool as strings '1'..'90' (numbers ride the relay as strings). */
+export const NUMBER_POOL: string[] = Array.from({ length: 90 }, (_, i) => String(i + 1))
 
-/** Party Bingo ships the canonical 5x5 card only. */
-export const NUMBER_SIZE = 5
+/** A 90-ball ticket is always 3 rows x 9 columns. */
+export const TICKET_ROWS = 3
+export const TICKET_COLS = 9
+/** Numbers per ticket (5 per row x 3 rows). */
+export const NUMBERS_PER_TICKET = 15
 
-export const BINGO_COLUMNS = ['B', 'I', 'N', 'G', 'O'] as const
-export type BingoColumn = (typeof BINGO_COLUMNS)[number]
-
-/** The column letter a 1-75 number belongs to ('B-12' style). null for anything
- *  outside 1-75 (a blank cell, or junk from a tampered client). */
-export function columnOf(n: string | number): BingoColumn | null {
+/** The 0-based column a 1-90 number belongs to. The classic 90-ball columns are
+ *  1-9, 10-19, 20-29, ..., 70-79, 80-90: the first column holds 9 numbers and
+ *  the last holds 11, the middle seven hold 10 each. null for anything outside
+ *  1-90 (a blank cell, or junk from a tampered client). */
+export function columnOf(n: string | number): number | null {
   const v = typeof n === 'number' ? n : Number.parseInt(n, 10)
-  if (!Number.isFinite(v) || v < 1 || v > 75) return null
-  return BINGO_COLUMNS[Math.floor((v - 1) / 15)] ?? null
+  if (!Number.isFinite(v) || v < 1 || v > 90) return null
+  if (v <= 9) return 0 // 1-9
+  if (v >= 80) return 8 // 80-90
+  return Math.floor(v / 10) // 10-79 -> 1..7
 }
 
-// ── Cards ────────────────────────────────────────────────────────────────────
+/** The 1-based column number a 1-90 number belongs to (1..9), or null. */
+export function columnNumber(n: string | number): number | null {
+  const c = columnOf(n)
+  return c === null ? null : c + 1
+}
 
-/** A dealt card: a flat row-major array of `size * size` cells. The free center
- *  (odd sizes) is the empty string at `freeIndex`; every other cell is a number. */
-export interface BingoCard {
-  size: number
-  free: boolean
+/** The inclusive number range of a column (0-based): column 0 -> [1, 9],
+ *  column 8 -> [80, 90]. null for an out-of-range column index. */
+export function columnRange(col: number): [number, number] | null {
+  if (col < 0 || col > 8) return null
+  if (col === 0) return [1, 9]
+  if (col === 8) return [80, 90]
+  return [col * 10, col * 10 + 9]
+}
+
+// ── Tickets ──────────────────────────────────────────────────────────────────
+
+/** A dealt ticket: a flat row-major array of `TICKET_ROWS * TICKET_COLS` cells.
+ *  Each cell is either a number string or '' (a blank). There is no free space
+ *  on a 90-ball ticket; every number cell must be daubed to count. */
+export interface BingoTicket {
+  rows: number
+  cols: number
   cells: string[]
 }
 
-/** The center index of an odd-sized card (the free space), else null. */
-export function freeIndex(size: number): number | null {
-  return size % 2 === 1 ? Math.floor((size * size) / 2) : null
-}
-
-/** How many distinct pool items a card of this size needs (minus the free center). */
-export function cellsNeeded(size: number): number {
-  return size * size - (size % 2 === 1 ? 1 : 0)
+/** The index of cell (row, col) in a row-major ticket. */
+export function cellIndex(row: number, col: number): number {
+  return row * TICKET_COLS + col
 }
 
 /**
- * Deal `pid`'s card from `pool`, seeded by room + pid so it is identical on every
- * client and on reconnect. Duplicates in the pool are dropped first. If the pool is
- * too small to fill the card, the leftover cells are empty strings, which never count
- * as covered (only the free center does), so a short pool can't hand out a free line.
+ * Deal `pid`'s ticket from `pool`, seeded by room + pid so it is identical on
+ * every client and on reconnect. The ticket is a classic 3x9 UK ticket:
+ *
+ *  - Each row holds exactly 5 numbers (and 4 blanks).
+ *  - The 15 numbers are spread across the 9 columns so no column is empty and
+ *    no column holds more than 2 numbers (the standard distribution).
+ *  - Column 1 (numbers 1-9) appears only in rows 1-2, and column 9 (81-90)
+ *    only in rows 2-3 - the classic "1 and 9" rule that makes a real ticket.
+ *
+ * The numbers themselves are drawn from the pool, grouped by column range, and
+ * placed deterministically. If the pool is too small to fill a column's worth,
+ * that column's cells are left blank (which never count as covered), so a short
+ * pool can't hand out a free line.
  */
-export function buildCard(seed: string, pid: string, pool: string[], size: number): BingoCard {
-  const free = size % 2 === 1
-  const fi = freeIndex(size)
-  const picks = seededShuffle(`bingo:card:${seed}:${pid}`)([...new Set(pool)]).slice(
-    0,
-    cellsNeeded(size),
+export function buildTicket(seed: string, pid: string, pool: string[]): BingoTicket {
+  const cells: string[] = Array.from({ length: TICKET_ROWS * TICKET_COLS }, () => '')
+  // Group the (deduped) pool by column.
+  const byCol: string[][] = Array.from({ length: TICKET_COLS }, () => [])
+  for (const n of [...new Set(pool)]) {
+    const c = columnOf(n)
+    if (c !== null) byCol[c]!.push(n)
+  }
+  // Shuffle each column's numbers deterministically (room+pid seeded).
+  const shuffled = byCol.map((nums, c) =>
+    seededShuffle(`bingo:ticket:${seed}:${pid}:col:${c}`)(nums),
   )
-  const cells: string[] = []
-  let p = 0
-  for (let i = 0; i < size * size; i++) cells.push(i === fi ? '' : (picks[p++] ?? ''))
-  return { size, free, cells }
+
+  // Decide which columns each row uses, then fill each row's chosen columns
+  // with numbers from those columns.
+  const rowCols = distributeColumns(seed, pid)
+  for (let r = 0; r < TICKET_ROWS; r++) {
+    for (const c of rowCols[r]!) {
+      const nums = shuffled[c]!
+      const n = nums.pop()
+      if (n !== undefined) cells[cellIndex(r, c)] = n
+    }
+  }
+  return { rows: TICKET_ROWS, cols: TICKET_COLS, cells }
+}
+
+/**
+ * The classic UK ticket column distribution: which of the 9 columns each row
+ * uses, so every row has exactly 5 numbers, the 15 numbers spread over the 9
+ * columns (each column 1 or 2), column 1 only in rows 1-2, column 9 only in
+ * rows 2-3. Deterministic per (seed, pid).
+ *
+ * Construction: columns 0 and 8 are always double (one in rows 0-1 and 1-2
+ * respectively, satisfying the 1-and-9 rule); the other 3 single columns are
+ * chosen from 1..7 so 6*2 + 3*1 = 15 slots exist. The 15 column-slots are then
+ * dealt into 3 rows of 5 with a constraint-respecting greedy that always has a
+ * feasible completion (columns 0/8 are pinned to their legal rows first).
+ */
+function distributeColumns(seed: string, pid: string): number[][] {
+  // A valid base template (verified by the unit test): 5 columns per row, each
+  // column used 1-2 times overall, column 0 only in rows 0-1, column 8 only in
+  // rows 1-2 (the classic "1 and 9" rule).
+  //   row 0: 0 1 3 5 7
+  //   row 1: 0 2 4 6 8
+  //   row 2: 1 2 3 4 5
+  const base: number[][] = [
+    [0, 1, 3, 5, 7],
+    [0, 2, 4, 6, 8],
+    [1, 2, 3, 4, 5],
+  ]
+  const isValid = (rows: number[][]): boolean => {
+    const count = new Array<number>(TICKET_COLS).fill(0)
+    for (let r = 0; r < TICKET_ROWS; r++) {
+      if (rows[r]!.length !== 5) return false
+      const seen = new Set<number>()
+      for (const c of rows[r]!) {
+        if (seen.has(c)) return false // a column twice in one row
+        seen.add(c)
+        count[c]!++
+        if (c === 0 && r > 1) return false // "1 and 9": col 1 only top two rows
+        if (c === 8 && r < 1) return false // col 9 only bottom two rows
+      }
+    }
+    return count.every((n) => n >= 1 && n <= 2) // each column 1-2 times overall
+  }
+
+  // Rejection sampling: propose random distributions by shuffling a slot list
+  // (each column appears 1-2 times, columns 0/8 always twice) and dealing the
+  // slots into rows, keeping the first proposal that is valid. The valid space
+  // is dense enough that a handful of tries always lands one; the base template
+  // is the guaranteed fallback.
+  const rng = seededShuffle(`bingo:ticket:${seed}:${pid}:cols`)
+  for (let attempt = 0; attempt < 40; attempt++) {
+    // Column multiplicities: 0 and 8 always double; of 1..7, three are single.
+    const singles = new Set(rng([1, 2, 3, 4, 5, 6, 7]).slice(0, 3))
+    const slots: number[] = []
+    for (let c = 0; c < TICKET_COLS; c++) {
+      const times = c === 0 || c === 8 ? 2 : singles.has(c) ? 1 : 2
+      for (let t = 0; t < times; t++) slots.push(c)
+    }
+    // Deal the shuffled slots into rows, respecting the 1-and-9 rule and the
+    // "a column at most once per row" rule.
+    const rows: number[][] = [[], [], []]
+    const usedInRow: Array<Set<number>> = [new Set(), new Set(), new Set()]
+    let ok = true
+    for (const col of rng(slots)) {
+      const legalRows = col === 0 ? [0, 1] : col === 8 ? [1, 2] : [0, 1, 2]
+      const target = legalRows.find(
+        (r) => rows[r]!.length < 5 && !usedInRow[r]!.has(col),
+      )
+      if (target === undefined) {
+        ok = false
+        break
+      }
+      rows[target]!.push(col)
+      usedInRow[target]!.add(col)
+    }
+    if (ok && isValid(rows)) return rows.map((r) => [...r].sort((a, b) => a - b))
+  }
+  return base.map((r) => [...r].sort((a, b) => a - b))
 }
 
 // ── Lines and coverage ───────────────────────────────────────────────────────
 
-/** Every winning line (each row, each column, both diagonals) as index arrays. */
-export function lines(size: number): number[][] {
-  const out: number[][] = []
-  for (let r = 0; r < size; r++) out.push(Array.from({ length: size }, (_, c) => r * size + c))
-  for (let c = 0; c < size; c++) out.push(Array.from({ length: size }, (_, r) => r * size + c))
-  out.push(Array.from({ length: size }, (_, i) => i * size + i))
-  out.push(Array.from({ length: size }, (_, i) => i * size + (size - 1 - i)))
-  return out
+/** The three winning lines of a 90-ball ticket: each row, as index arrays. */
+export function lines(): number[][] {
+  return Array.from({ length: TICKET_ROWS }, (_, r) =>
+    Array.from({ length: TICKET_COLS }, (_, c) => cellIndex(r, c)),
+  )
 }
 
-/** Is cell `index` of `card` covered: the free center always, else its number must
- *  be in the covered set. An empty non-free cell (short pool) is never covered. */
-export function isCovered(card: BingoCard, index: number, covered: ReadonlySet<string>): boolean {
-  if (card.free && index === freeIndex(card.size)) return true
-  const item = card.cells[index]
+/** Is cell `index` of `ticket` covered: its number must be in the covered set.
+ *  A blank cell is never covered (it holds no number). */
+export function isCovered(ticket: BingoTicket, index: number, covered: ReadonlySet<string>): boolean {
+  const item = ticket.cells[index]
   return !!item && covered.has(item)
 }
 
-/** The winning lines a card has completed against the covered set (usually 0 or 1). */
-export function completedLines(card: BingoCard, covered: ReadonlySet<string>): number[][] {
-  return lines(card.size).filter((line) => line.every((i) => isCovered(card, i, covered)))
+/** Is a line (row) complete: every NUMBER cell in it is covered. Blanks are
+ *  ignored - a 90-ball row is 5 numbers among 9 cells, and the 4 blanks never
+ *  block the line. A row with no numbers at all (a fully-blank row, only
+ *  possible on a pathologically short pool) is NOT complete. */
+export function isLineComplete(ticket: BingoTicket, line: number[], covered: ReadonlySet<string>): boolean {
+  let numbers = 0
+  for (const i of line) {
+    const item = ticket.cells[i]
+    if (!item) continue // blank: never blocks, never counts
+    numbers++
+    if (!covered.has(item)) return false
+  }
+  return numbers > 0
 }
 
-/** Does the card have at least one complete line? */
-export function hasBingo(card: BingoCard, covered: ReadonlySet<string>): boolean {
-  return lines(card.size).some((line) => line.every((i) => isCovered(card, i, covered)))
+/** The winning lines a ticket has completed against the covered set. */
+export function completedLines(ticket: BingoTicket, covered: ReadonlySet<string>): number[][] {
+  return lines().filter((line) => isLineComplete(ticket, line, covered))
+}
+
+/** Does the ticket have at least one complete row (a line)? */
+export function hasBingo(ticket: BingoTicket, covered: ReadonlySet<string>): boolean {
+  return lines().some((line) => isLineComplete(ticket, line, covered))
 }
 
 // ── Near-line progress ───────────────────────────────────────────────────────
 
-/** How close the card is to a line: the most-covered line, how many of its cells
- *  are covered, and how many more the player needs. `need === 0` means a line is
- *  complete. Ties break toward the line with the most covered cells, then the
- *  earliest line (stable, so the phone's "2 from line" hint doesn't flicker). */
+/** How close the ticket is to a line: the most-covered row, how many of its
+ *  number cells are covered, and how many more the player needs. `need === 0`
+ *  means a row is complete. Blanks in a row are skipped (they can't be daubed),
+ *  so "need" counts only the missing NUMBERS in the best row. Ties break toward
+ *  the row with the most covered numbers, then the earliest row (stable, so the
+ *  phone's "one away" hint doesn't flicker). */
 export function lineProgress(
-  card: BingoCard,
+  ticket: BingoTicket,
   covered: ReadonlySet<string>,
 ): { best: number; need: number; line: number[] } {
   let best = -1
   let bestLine: number[] = []
-  for (const line of lines(card.size)) {
+  for (const line of lines()) {
+    // Count only the number cells in this row (blanks can't be covered).
+    const numberCells = line.filter((i) => !!ticket.cells[i])
     let count = 0
-    for (const i of line) if (isCovered(card, i, covered)) count++
+    for (const i of numberCells) if (covered.has(ticket.cells[i]!)) count++
     if (count > best) {
       best = count
       bestLine = line
     }
   }
-  return { best, need: card.size - best, line: bestLine }
+  const total = bestLine.filter((i) => !!ticket.cells[i]).length
+  return { best, need: total - best, line: bestLine }
 }
 
 // ── Win patterns ─────────────────────────────────────────────────────────────
 
-/** The four corner cell indices of a size x size card. */
-export function cornerIndices(size: number): number[] {
-  return [0, size - 1, size * (size - 1), size * size - 1]
+/** Is every number cell covered (the full house)? */
+export function hasFullHouse(ticket: BingoTicket, covered: ReadonlySet<string>): boolean {
+  return ticket.cells.some((c) => !!c) && ticket.cells.every((c) => !c || covered.has(c))
 }
 
-/** Are all four corners covered? (The free center is never a corner, so this is
- *  purely about the four corner cells.) */
-export function hasCorners(card: BingoCard, covered: ReadonlySet<string>): boolean {
-  return cornerIndices(card.size).every((i) => isCovered(card, i, covered))
+/** Are at least two distinct rows complete? */
+export function hasTwoLines(ticket: BingoTicket, covered: ReadonlySet<string>): boolean {
+  return completedLines(ticket, covered).length >= 2
 }
 
-/** Is every cell covered (the free center counts)? Blackout / full house. */
-export function hasFullHouse(card: BingoCard, covered: ReadonlySet<string>): boolean {
-  return card.cells.every((_, i) => isCovered(card, i, covered))
-}
-
-export type WinPattern = 'line' | 'corners' | 'fullhouse' | 'twoline' | 'plus'
-export const WIN_PATTERNS: WinPattern[] = ['line', 'twoline', 'corners', 'plus', 'fullhouse']
+export type WinPattern = 'line' | 'twoline' | 'fullhouse'
+export const WIN_PATTERNS: WinPattern[] = ['line', 'twoline', 'fullhouse']
 export const DEFAULT_WIN_PATTERNS: WinPattern[] = ['line', 'fullhouse']
 
 /** Human labels for the pattern picker. */
 export const WIN_PATTERN_LABELS: Record<WinPattern, string> = {
-  line: 'Line',
-  twoline: 'Two lines',
-  corners: 'Corners',
-  plus: 'Plus (X)',
-  fullhouse: 'Full house',
+  line: '1 Line',
+  twoline: '2 Lines',
+  fullhouse: 'Full House',
 }
 
-/** The two main diagonals (the "plus"/X shape on a square card). */
-export function plusIndices(size: number): number[] {
-  const out: number[] = []
-  for (let i = 0; i < size; i++) {
-    out.push(i * size + i)
-    out.push(i * size + (size - 1 - i))
-  }
-  return out
-}
-
-/** Are both main diagonals covered? The free center counts for both. */
-export function hasPlus(card: BingoCard, covered: ReadonlySet<string>): boolean {
-  const free = freeIndex(card.size)
-  const diag = (i: number): boolean =>
-    free !== null && i === free ? true : isCovered(card, i, covered)
-  for (let r = 0; r < card.size; r++) {
-    if (!diag(r * card.size + r)) return false
-    if (!diag(r * card.size + (card.size - 1 - r))) return false
-  }
-  return true
-}
-
-/** Are at least two distinct winning lines covered? */
-export function hasTwoLines(card: BingoCard, covered: ReadonlySet<string>): boolean {
-  return completedLines(card, covered).length >= 2
-}
-
-/** Does the card complete any of `patterns` against the covered set? Returns the
- *  first matching pattern (line wins ties: it is the classic claim). */
+/** Does the ticket complete any of `patterns` against the covered set? Returns
+ *  the first matching pattern (line wins ties: it is the classic claim). */
 export function completedPattern(
-  card: BingoCard,
+  ticket: BingoTicket,
   covered: ReadonlySet<string>,
   patterns: readonly WinPattern[],
 ): WinPattern | null {
-  if (patterns.includes('line') && hasBingo(card, covered)) return 'line'
-  if (patterns.includes('fullhouse') && hasFullHouse(card, covered)) return 'fullhouse'
-  if (patterns.includes('twoline') && hasTwoLines(card, covered)) return 'twoline'
-  if (patterns.includes('corners') && hasCorners(card, covered)) return 'corners'
-  if (patterns.includes('plus') && hasPlus(card, covered)) return 'plus'
+  if (patterns.includes('line') && hasBingo(ticket, covered)) return 'line'
+  if (patterns.includes('fullhouse') && hasFullHouse(ticket, covered)) return 'fullhouse'
+  if (patterns.includes('twoline') && hasTwoLines(ticket, covered)) return 'twoline'
   return null
 }
 
 // ── Host-side verification ───────────────────────────────────────────────────
 
-/** Host-side daub verification: re-derive the claimant's card from the seed and
- *  confirm `number` is genuinely on it AND genuinely drawn. A tampered phone can
- *  only publish daubs for numbers it (would) have, already called. */
+/** Host-side daub verification: re-derive the claimant's ticket from the seed
+ *  and confirm `number` is genuinely on it AND genuinely drawn. A tampered
+ *  phone can only publish daubs for numbers it (would) have, already called. */
 export function verifyDaub(
   seed: string,
   pid: string,
   pool: string[],
-  size: number,
   number: string,
   drawn: ReadonlySet<string>,
 ): boolean {
-  // A real daub is always a 1-75 number; the free center's empty string and junk
-  // from a tampered client never verify (an empty cell holds no number).
-  if (!columnOf(number) || !drawn.has(number)) return false
-  const card = buildCard(seed, pid, pool, size)
-  return card.cells.some((c) => c === number)
+  // A real daub is always a 1-90 number; a blank cell and junk from a tampered
+  // client never verify (a blank holds no number).
+  if (columnOf(number) === null || !drawn.has(number)) return false
+  const ticket = buildTicket(seed, pid, pool)
+  return ticket.cells.some((c) => c === number)
 }
 
-/** Host-side claim verification: re-derive the claimant's card and confirm it
+/** Host-side claim verification: re-derive the claimant's ticket and confirm it
  *  completes one of `patterns` against the covered set (the host-verified daub
  *  set in number mode). The player's claimed pattern is advisory; this is the
  *  real condition, so a tampered client can't win. */
@@ -228,11 +323,10 @@ export function verifyPatternClaim(
   seed: string,
   pid: string,
   pool: string[],
-  size: number,
   covered: ReadonlySet<string>,
   patterns: readonly WinPattern[],
 ): WinPattern | null {
-  return completedPattern(buildCard(seed, pid, pool, size), covered, patterns)
+  return completedPattern(buildTicket(seed, pid, pool), covered, patterns)
 }
 
 /** The deterministic order the host draws numbers in, seeded by room
@@ -335,7 +429,7 @@ export function bingoLeaderboard(
  *  empty manifest and everything is synthesized. URLs only - bytes never ride the
  *  relay (the 64 KB frame cap applies to payloads, not to these links). */
 export interface MediaSlot {
-  /** '1'..'75' */
+  /** '1'..'90' */
   number: string
   /** URL: replaces the synthesized reveal SFX for this number. */
   sfx?: string

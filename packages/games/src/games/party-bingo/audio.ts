@@ -24,8 +24,8 @@ export interface PartyBingoSfx {
   fanfare(): void;
   /** Fanfare + octave doubling + noise crash: a full house. */
   fullHouseFanfare(): void;
-  /** One pentatonic tone per B/I/N/G/O column, for per-number flavor. */
-  columnTone(column: "B" | "I" | "N" | "G" | "O"): void;
+  /** One pentatonic tone per ticket column (1-9), for per-number flavor. */
+  columnTone(column: number): void;
   /** The iconic cue for a number's British bingo call (quack, cough, knock,
    *  beep, drum, click, chime, tea, tiny fanfare, buzz). No-op when the number
    *  has no iconic association. */
@@ -267,9 +267,11 @@ export function createPartyBingoAudio(): PartyBingoAudio {
       try {
         const c = ensure();
         if (!c) return;
-        // Pentatonic steps: B C D G A -> a distinct pitch per column.
-        const freqs: Record<string, number> = { B: 523.3, I: 587.3, N: 659.3, G: 784, O: 880 };
-        tone(freqs[column] ?? 659.3, "triangle", c.currentTime, 0.18, 0.2);
+        // Pentatonic steps C D E G A (repeating up an octave past column 5) ->
+        // a distinct pitch per ticket column.
+        const scale = [523.3, 587.3, 659.3, 784, 880];
+        const freq = scale[(column - 1) % scale.length] ?? 659.3;
+        tone(freq, "triangle", c.currentTime, 0.18, 0.2);
       } catch {
         /* silent */
       }
@@ -358,6 +360,39 @@ export function createPartyBingoAudio(): PartyBingoAudio {
             // Unlucky for some: a short descending buzz.
             tone(196, "sawtooth", at, 0.3, 0.1);
             tone(185, "sawtooth", at + 0.05, 0.3, 0.08);
+            break;
+          }
+          case "brass": {
+            // Trombones: a short brassy three-note rise (sawtooth + lowpass).
+            for (const [f, t0] of [
+              [233.1, 0],
+              [293.7, 0.12],
+              [349.2, 0.24],
+            ] as Array<[number, number]>) {
+              const o = c.createOscillator();
+              o.type = "sawtooth";
+              o.frequency.value = f;
+              const f2 = c.createBiquadFilter();
+              f2.type = "lowpass";
+              f2.frequency.value = 1200;
+              const g = c.createGain();
+              g.gain.setValueAtTime(0.0001, at + t0);
+              g.gain.exponentialRampToValueAtTime(0.22, at + t0 + 0.03);
+              g.gain.exponentialRampToValueAtTime(0.0001, at + t0 + 0.22);
+              o.connect(f2);
+              f2.connect(g);
+              g.connect(sfxBus as GainNode);
+              o.start(at + t0);
+              o.stop(at + t0 + 0.24);
+            }
+            break;
+          }
+          case "top": {
+            // Top of the shop / final end: a bright triumphant finish.
+            tone(523.3, "triangle", at, 0.12, 0.22);
+            tone(659.3, "triangle", at + 0.1, 0.12, 0.22);
+            tone(784, "triangle", at + 0.2, 0.12, 0.22);
+            tone(1046.5, "triangle", at + 0.3, 0.3, 0.26);
             break;
           }
           default:

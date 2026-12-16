@@ -35,14 +35,13 @@ import {
   type DaubEvent,
   type MediaSlot,
   NUMBER_POOL,
-  NUMBER_SIZE,
   WIN_PATTERNS,
   WIN_PATTERN_LABELS,
   type WinPattern,
   type Winner,
   bingoLeaderboard,
   callOrder,
-  columnOf,
+  columnNumber,
   fastestDaub,
   mediaFor,
   plausibleDaubMs,
@@ -69,7 +68,6 @@ const joinUrl = computed(() => {
 const seed = computed(() => room.code.value);
 
 // ── Lobby controls ───────────────────────────────────────────────────────────
-const size = ref(NUMBER_SIZE);
 const playerCap = inject<Ref<number | null>>("dootPlayerCap", ref(null));
 function toggleCap(on: boolean) {
   playerCap.value = on ? 30 : null;
@@ -155,7 +153,7 @@ const ROLL_MS = 1800;
 const called = computed(() => order.value.slice(0, calledCount.value));
 const drawnSet = computed(() => new Set(draws.value));
 const lastDraw = computed(() => (draws.value.length ? draws.value[draws.value.length - 1] : null));
-const lastDrawCol = computed(() => (lastDraw.value ? columnOf(lastDraw.value) : null));
+const lastDrawCol = computed(() => (lastDraw.value ? columnNumber(lastDraw.value) : null));
 /** The traditional British bingo call for the number now showing ('' if none). */
 const lastNickname = computed(() => (lastDraw.value ? nicknameFor(lastDraw.value) : ""));
 const allCalled = computed(() => calledCount.value >= order.value.length && order.value.length > 0);
@@ -167,7 +165,6 @@ function publishSetup() {
   const pasted = parseMedia(mediaText.value);
   setupMedia.value = pasted.length ? pasted : ((content.value?.media ?? []) as MediaSlot[]);
   room.publishExtra("setup", {
-    size: size.value,
     pool: pool.value,
     autoDraw: autoDraw.value,
     winPatterns: winPatterns.value,
@@ -215,7 +212,6 @@ function startGame() {
   daubEvents.value = [];
   fastBest.value = new Map();
   winners.value = [];
-  size.value = NUMBER_SIZE;
   pool.value = [...NUMBER_POOL];
   order.value = callOrder(seed.value, pool.value);
   draws.value = [];
@@ -374,7 +370,7 @@ function onDaub(key: string, v: unknown) {
   if (!number) return;
   // Host is the sole authority: the number must be on this phone's re-derived
   // card AND genuinely drawn. Unverified daubs are ignored for stats.
-  if (!verifyDaub(seed.value, pid, pool.value, size.value, number, drawnSet.value)) return;
+  if (!verifyDaub(seed.value, pid, pool.value, number, drawnSet.value)) return;
   const set = daubs.value.get(pid) ?? new Set<string>();
   if (set.has(number)) return; // already counted: a repeat publish can't double-count
   const next = new Set([...set, number]);
@@ -424,7 +420,6 @@ function onClaim(key: string) {
     seed.value,
     pid,
     pool.value,
-    size.value,
     coveredSet,
     winPatterns.value,
   );
@@ -453,7 +448,6 @@ const heldClaims = new Set<string>();
 const heldDaubs = new Map<string, unknown>();
 const retained: {
   setup?: {
-    size?: number;
     pool?: string[];
     winPatterns?: WinPattern[];
   };
@@ -466,7 +460,6 @@ function tryRestore() {
   if (!Array.isArray(setupPool) || !setupPool.length) return;
   if (!retained.draws) return;
   restored = true;
-  if (retained.setup?.size) size.value = retained.setup.size;
   if (Array.isArray(retained.setup?.winPatterns) && retained.setup.winPatterns.length)
     winPatterns.value = retained.setup.winPatterns;
   pool.value = [...setupPool];
@@ -620,15 +613,15 @@ onBeforeUnmount(() => {
     <div v-if="fastBanner" class="fast-banner" role="status">⚡ Fastest daub: {{ fastBanner.name }} — {{ (fastBanner.deltaMs / 1000).toFixed(2) }}s</div>
 
     <div v-if="lastWinnerName && winners.length" class="winner-banner" role="status">
-      <Icon name="crown" :size="20" /> {{ lastWinnerName }} got {{ lastWinType === 'fullhouse' ? 'a FULL HOUSE' : lastWinType === 'corners' ? 'the corners' : lastWinType === 'twoline' ? 'TWO LINES' : lastWinType === 'plus' ? 'the PLUS (X)' : 'bingo' }}!
+      <Icon name="crown" :size="20" /> {{ lastWinnerName }} got {{ lastWinType === 'fullhouse' ? 'a FULL HOUSE' : lastWinType === 'twoline' ? 'TWO LINES' : 'bingo' }}!
     </div>
 
-    <div class="call-card" :class="{ pop: !!lastDraw && !rolling }" :data-col="lastDrawCol ?? ''">
+    <div class="call-card" :class="{ pop: !!lastDraw && !rolling }">
       <div class="kicker"><Icon name="bell" :size="18" /> Now calling</div>
       <NumberTumbler v-if="rolling" :spinning="rolling" />
       <template v-else-if="lastDraw">
         <div class="big-number">
-          <span class="bn-letter">{{ lastDrawCol }}</span>
+          <span class="bn-letter">col {{ lastDrawCol }}</span>
           <span class="bn-digit">{{ lastDraw }}</span>
         </div>
         <div v-if="lastNickname" class="nickname-call" role="status" aria-live="polite">
@@ -654,8 +647,8 @@ onBeforeUnmount(() => {
         v-for="(c, i) in draws"
         :key="c + i"
         class="called-chip"
-        :class="{ latest: i === draws.length - 1, [`col-${columnOf(c) ?? ''}`]: true }"
-      >{{ `${columnOf(c) ?? ''}${c}` }}</span>
+        :class="{ latest: i === draws.length - 1 }"
+      >{{ c }}</span>
     </div>
 
     <ol v-if="winners.length" class="winners">
@@ -710,22 +703,12 @@ onBeforeUnmount(() => {
 .nickname-call { font-weight: 900; font-size: clamp(20px, 4.4vw, 44px); line-height: 1.1; color: var(--primary); animation: nickname-in 0.35s ease-out; max-width: 22ch; }
 @keyframes nickname-in { from { opacity: 0; transform: translateY(8px) scale(0.94); } to { opacity: 1; transform: none; } }
 .stage-video { margin-top: 10px; max-width: min(420px, 80%); max-height: 30vh; border-radius: 12px; border: var(--bd) solid var(--line-soft); background: #000; }
-.bn-letter { font-weight: 900; font-size: clamp(30px, 6vw, 64px); color: var(--ink-soft); }
+.bn-letter { font-weight: 800; font-size: clamp(20px, 3.5vw, 36px); color: var(--ink-soft); }
 .bn-digit { font-weight: 900; font-size: clamp(48px, 10vw, 110px); line-height: 1; font-variant-numeric: tabular-nums; }
-.call-card[data-col='B'] .bn-letter { color: #d64545; }
-.call-card[data-col='I'] .bn-letter { color: #e08a2e; }
-.call-card[data-col='N'] .bn-letter { color: #3f9e5a; }
-.call-card[data-col='G'] .bn-letter { color: #3d7fd6; }
-.call-card[data-col='O'] .bn-letter { color: #8e5ad6; }
 .call-card.pop .big-number { animation: reveal-pop 0.4s ease-out; }
 .called-grid { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 920px; }
 .called-chip { padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 14px; background: var(--surface); border: var(--bd) solid var(--line-soft); color: var(--ink-soft); }
 .called-chip.latest { background: var(--primary); color: var(--primary-ink); border-color: var(--line); }
-.called-chip.col-B { border-color: #d64545; }
-.called-chip.col-I { border-color: #e08a2e; }
-.called-chip.col-N { border-color: #3f9e5a; }
-.called-chip.col-G { border-color: #3d7fd6; }
-.called-chip.col-O { border-color: #8e5ad6; }
 .winners { list-style: none; margin: 0; padding: 10px 0 0; display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; font-weight: 700; }
 .winners b { color: var(--primary); }
 .ctrls { margin-top: auto; display: flex; gap: 12px; align-items: center; }

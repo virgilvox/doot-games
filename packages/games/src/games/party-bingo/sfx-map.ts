@@ -17,9 +17,11 @@ export type NicknameSfxKind =
   | 'drum' // bang on the drum: 71
   | 'click' // clickety click: 66
   | 'chime' // stairway to heaven / gateway to heaven: 27, 67
-  | 'tea' // cup of tea / time for tea: 3, 83 (n/a at 75)
+  | 'tea' // cup of tea / time for tea: 3, 83
   | 'fanfare-tiny' // it's a bullseye: 50
   | 'buzz' // unlucky for some: 13
+  | 'brass' // trombones: 76
+  | 'top' // top of the shop / final end: 90
 
 /** number -> suggested cue. Only iconic/onomatopoeic calls are mapped. */
 export const NICKNAME_SFX: Record<string, NicknameSfxKind> = {
@@ -38,6 +40,9 @@ export const NICKNAME_SFX: Record<string, NicknameSfxKind> = {
   '66': 'click',
   '67': 'chime',
   '71': 'drum',
+  '76': 'brass',
+  '83': 'tea',
+  '90': 'top',
 }
 
 /** The cue for a number, or null when the call has no iconic association. */

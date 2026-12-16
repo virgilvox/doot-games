@@ -3,17 +3,17 @@ import { NICKNAMES, nicknameAlternates, nicknameCoverage, nicknameFor } from './
 import { NICKNAME_SFX, nicknameSfxCoverage, nicknameSfxFor } from './sfx-map'
 
 describe('British bingo nicknames', () => {
-  it('covers every number 1-75 with a canonical call', () => {
+  it('covers every number 1-90 with a canonical call', () => {
     const { missing, total } = nicknameCoverage()
     expect(missing).toEqual([])
-    expect(total).toBe(75)
+    expect(total).toBe(90)
   })
 
-  it('has no keys outside 1-75', () => {
+  it('has no keys outside 1-90', () => {
     for (const key of Object.keys(NICKNAMES)) {
       const n = Number(key)
       expect(n).toBeGreaterThanOrEqual(1)
-      expect(n).toBeLessThanOrEqual(75)
+      expect(n).toBeLessThanOrEqual(90)
     }
   })
 
@@ -23,12 +23,26 @@ describe('British bingo nicknames', () => {
     expect(nicknameFor(21)).toBe('Key of the door')
     expect(nicknameFor(22)).toBe('Two little ducks')
     expect(nicknameFor(53)).toBe('Here comes Herbie!')
-    expect(nicknameFor(88)).toBe('') // out of range for 75-ball
+    expect(nicknameFor(76)).toBe('Trombones')
+    expect(nicknameFor(88)).toBe('Two little eights') // neutral call (content policy)
+    expect(nicknameFor(90)).toBe('Top of the shop')
     expect(nicknameFor('75')).toBe('Strive and strive')
   })
 
+  it('uses neutral calls for the contentious numbers (content policy)', () => {
+    // 80/81/88/10 had contentious traditional calls; the neutral replacements ship.
+    expect(nicknameFor(80)).toBe('Eight and a zero')
+    expect(nicknameFor(81)).toBe('Stop and run')
+    expect(nicknameFor(88)).toBe('Two little eights')
+    expect(nicknameFor(10)).toBe('Downing Street')
+    // The contentious originals are not the canonical call anywhere.
+    for (const entry of Object.values(NICKNAMES)) {
+      expect(entry.call).not.toMatch(/fat ladies|Gandhi|walking stick|Andy's den/i)
+    }
+  })
+
   it('accepts string and number inputs identically', () => {
-    for (let i = 1; i <= 75; i++) {
+    for (let i = 1; i <= 90; i++) {
       expect(nicknameFor(String(i))).toBe(nicknameFor(i))
     }
   })
@@ -51,11 +65,11 @@ describe('British bingo nicknames', () => {
 })
 
 describe('nickname sound map', () => {
-  it('maps only numbers inside 1-75', () => {
+  it('maps only numbers inside 1-90', () => {
     for (const key of Object.keys(NICKNAME_SFX)) {
       const n = Number(key)
       expect(n).toBeGreaterThanOrEqual(1)
-      expect(n).toBeLessThanOrEqual(75)
+      expect(n).toBeLessThanOrEqual(90)
     }
   })
 
@@ -72,12 +86,14 @@ describe('nickname sound map', () => {
     expect(nicknameSfxFor(53)).toBe('beep') // here comes Herbie
     expect(nicknameSfxFor(4)).toBe('knock') // knock at the door
     expect(nicknameSfxFor(71)).toBe('drum') // bang on the drum
+    expect(nicknameSfxFor(76)).toBe('brass') // trombones
+    expect(nicknameSfxFor(90)).toBe('top') // top of the shop
   })
 
   it('returns null for numbers with no iconic association', () => {
     expect(nicknameSfxFor(12)).toBeNull() // one dozen
     expect(nicknameSfxFor(75)).toBeNull() // strive and strive
-    expect(nicknameSfxFor(88)).toBeNull() // out of range
+    expect(nicknameSfxFor(88)).toBeNull() // two little eights (no dedicated cue)
   })
 
   it('covers a meaningful share of the pool (pin the count)', () => {
