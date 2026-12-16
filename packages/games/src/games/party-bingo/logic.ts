@@ -58,6 +58,31 @@ export function columnRange(col: number): [number, number] | null {
   return [col * 10, col * 10 + 9]
 }
 
+// ── Bingo-ball colours ───────────────────────────────────────────────────────
+
+/** The shell colour of each of the 9 columns, in the classic bright bingo-ball
+ *  palette (one hue per column band, so a called number reads as "its" colour at
+ *  a glance). Index 0 = column 1-9 ... index 8 = column 80-90. */
+export const COLUMN_COLORS: string[] = [
+  '#e5484d', // 1-9    red
+  '#f76b15', // 10-19  orange
+  '#ffb224', // 20-29  amber
+  '#46a758', // 30-39  green
+  '#17a2b8', // 40-49  teal
+  '#3e63dd', // 50-59  blue
+  '#8e4ec6', // 60-69  violet
+  '#d6409f', // 70-79  magenta
+  '#00a2c7', // 80-90  cyan
+]
+
+/** The bingo-ball shell colour for a 1-90 number (or its 0-based column). Falls
+ *  back to a neutral grey for anything outside 1-90. */
+export function columnColor(n: string | number): string {
+  const c = columnOf(n)
+  if (c === null) return '#9ba1a8'
+  return COLUMN_COLORS[c] ?? '#9ba1a8'
+}
+
 // ── Tickets ──────────────────────────────────────────────────────────────────
 
 /** A dealt ticket: a flat row-major array of `TICKET_ROWS * TICKET_COLS` cells.
@@ -425,21 +450,25 @@ export function bingoLeaderboard(
 
 // ── Media manifest ───────────────────────────────────────────────────────────
 
-/** Per-number media manifest: real clips drop in later per number; v1 ships an
- *  empty manifest and everything is synthesized. URLs only - bytes never ride the
- *  relay (the 64 KB frame cap applies to payloads, not to these links). */
+/** Per-number media manifest. Media is IMAGES ONLY: a "clue number" carries a
+ *  generated picture that is shown beside the number on the reveal; the rest are
+ *  straight numbers (no entry) that show just the number + its bingo call. Roughly
+ *  1 in 3-4 numbers are clue numbers. URLs only - bytes never ride the relay (the
+ *  64 KB frame cap applies to payloads, not to these links). v1 ships an empty
+ *  manifest (every number straight); the media agent drops pictures in later. */
 export interface MediaSlot {
   /** '1'..'90' */
   number: string
-  /** URL: replaces the synthesized reveal SFX for this number. */
-  sfx?: string
-  /** URL: clip played on the host stage beside the number. */
-  videoUrl?: string
-  /** URL: bed played during this number's draw. */
-  musicUrl?: string
+  /** URL/path of the generated clue picture for this number. */
+  image: string
 }
 
-/** Look up a number's media slot (absent entry => synthesized fallback). */
+/** Look up a number's media slot (absent entry => a straight number, no picture). */
 export function mediaFor(media: readonly MediaSlot[], number: string): MediaSlot | null {
   return media.find((m) => m.number === number) ?? null
+}
+
+/** Is this number a "clue number" (has a generated picture), or a straight number? */
+export function isClueNumber(media: readonly MediaSlot[], number: string): boolean {
+  return mediaFor(media, number) !== null
 }

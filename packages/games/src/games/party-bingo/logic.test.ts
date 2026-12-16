@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  COLUMN_COLORS,
   DEFAULT_WIN_PATTERNS,
   NUMBER_POOL,
   NUMBERS_PER_TICKET,
@@ -10,6 +11,7 @@ import {
   buildTicket,
   callOrder,
   cellIndex,
+  columnColor,
   columnNumber,
   columnOf,
   columnRange,
@@ -19,6 +21,7 @@ import {
   hasBingo,
   hasFullHouse,
   hasTwoLines,
+  isClueNumber,
   isCovered,
   lineProgress,
   lines,
@@ -140,6 +143,16 @@ describe('the 90-ball pool + columns', () => {
     expect(columnRange(8)).toEqual([80, 90])
     expect(columnRange(-1)).toBeNull()
     expect(columnRange(9)).toBeNull()
+  })
+
+  it('columnColor gives each column band a distinct ball colour', () => {
+    expect(COLUMN_COLORS).toHaveLength(9)
+    expect(new Set(COLUMN_COLORS).size).toBe(9) // all distinct
+    expect(columnColor('1')).toBe(COLUMN_COLORS[0])
+    expect(columnColor('90')).toBe(COLUMN_COLORS[8])
+    expect(columnColor('46')).toBe(COLUMN_COLORS[4])
+    expect(columnColor('0')).toBe('#9ba1a8') // out of range -> neutral
+    expect(columnColor('abc')).toBe('#9ba1a8')
   })
 
   it('columnOf rejects out-of-range and junk', () => {
@@ -429,15 +442,22 @@ describe('fastest-daub ranking', () => {
 })
 
 describe('media manifest', () => {
-  it('mediaFor finds a slot by number and falls back to null', () => {
+  it('mediaFor finds a clue slot by number and falls back to null', () => {
     const media = [
-      { number: '12', sfx: 'https://x/12.mp3' },
-      { number: '48', videoUrl: 'https://x/48.mp4' },
+      { number: '12', image: 'https://x/12.png' },
+      { number: '48', image: 'https://x/48.png' },
     ]
-    expect(mediaFor(media, '12')?.sfx).toBe('https://x/12.mp3')
-    expect(mediaFor(media, '48')?.videoUrl).toBe('https://x/48.mp4')
+    expect(mediaFor(media, '12')?.image).toBe('https://x/12.png')
+    expect(mediaFor(media, '48')?.image).toBe('https://x/48.png')
     expect(mediaFor(media, '90')).toBeNull()
     expect(mediaFor([], '12')).toBeNull()
+  })
+
+  it('isClueNumber is true only for numbers with a picture', () => {
+    const media = [{ number: '12', image: 'https://x/12.png' }]
+    expect(isClueNumber(media, '12')).toBe(true)
+    expect(isClueNumber(media, '48')).toBe(false)
+    expect(isClueNumber([], '12')).toBe(false)
   })
 })
 

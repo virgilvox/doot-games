@@ -5,7 +5,8 @@
  * mapping is unit-tested; the synthesis itself lives in audio.ts (`nicknameSfx`).
  *
  * A number with no entry here just gets the generic reveal + column tone.
- * MediaSlot.sfx URLs (host-configured) override everything for that number.
+ * (Media is images only now - a clue number's picture rides the manifest, but the
+ * verbal call and its synthesized cue come from here for every number.)
  */
 
 /** The synthesized cue a number's call suggests. */

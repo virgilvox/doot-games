@@ -23,6 +23,7 @@ import { injectDootRoom } from "@doot-games/engine/vue";
 import type { GamePlugin } from "@doot-games/sdk";
 import { Icon } from "@doot-games/ui";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import BingoBall from "./BingoBall.vue";
 import GameResults from "./GameResults.vue";
 import { createPartyBingoAudio } from "./audio";
 import {
@@ -35,6 +36,7 @@ import {
   completedLines,
   completedPattern,
   lineProgress,
+  mediaFor,
 } from "./logic";
 import { nicknameFor } from "./nicknames";
 
@@ -182,6 +184,11 @@ function colHeader(col: number): string {
   return r ? `${r[0]}-${r[1]}` : "";
 }
 const lastNick = computed(() => (lastDraw.value ? nicknameFor(lastDraw.value) : ""));
+/** The clue picture for the current call, if this is a clue number (else null =
+ *  a straight number, just the ball + call). */
+const lastClue = computed(() =>
+  lastDraw.value ? mediaFor(setup.value?.media ?? [], lastDraw.value) : null,
+);
 /** The most recent calls, newest first, for the "recent" strip (max 6). */
 const recent = computed(() => [...draws.value].reverse().slice(0, 6));
 
@@ -409,10 +416,17 @@ watch(
           <span class="hero-label">a number is rolling…</span>
         </template>
         <template v-else-if="lastDraw">
-          <span class="hero-num">
-            <span v-if="lastCol" class="hero-letter">col {{ lastCol }}</span>
-            <span class="hero-digit">{{ lastDraw }}</span>
-          </span>
+          <div class="hero-ball-row">
+            <BingoBall :number="lastDraw" size="md" class="hero-ball" />
+            <img
+              v-if="lastClue"
+              class="hero-clue"
+              :src="lastClue.image"
+              :alt="`Clue for ${lastDraw}`"
+              loading="lazy"
+            />
+          </div>
+          <span v-if="lastCol" class="hero-letter">col {{ lastCol }}</span>
           <span v-if="lastNick" class="hero-nick">&ldquo;{{ lastNick }}&rdquo;</span>
           <span v-else class="hero-label">just called</span>
         </template>
@@ -423,12 +437,14 @@ watch(
 
       <!-- Recent calls strip: the last few numbers, newest first. -->
       <div v-if="recent.length > 1" class="recent-strip" aria-label="Recent calls">
-        <span
+        <BingoBall
           v-for="(r, i) in recent"
           :key="r + i"
-          class="recent-chip"
+          :number="r"
+          size="sm"
+          chip
           :class="{ latest: i === 0 }"
-        >{{ r }}</span>
+        />
       </div>
 
       <p class="callbar" role="status" aria-live="polite">{{ status }}</p>
@@ -478,19 +494,21 @@ watch(
   min-height: 84px; padding: 10px 14px; border-radius: var(--radius);
   background: var(--surface-2); border: var(--bd) solid var(--line-soft); text-align: center;
 }
-.hero-num { display: inline-flex; align-items: baseline; gap: 8px; }
+.hero-ball-row { display: inline-flex; align-items: center; gap: 12px; }
+.hero-ball { animation: ball-pop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.hero-clue {
+  width: clamp(56px, 18vw, 84px); height: clamp(56px, 18vw, 84px); object-fit: cover;
+  border-radius: var(--radius); border: var(--bd) solid var(--line-soft);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+}
 .hero-letter { font-weight: 800; font-size: clamp(14px, 4.5vw, 18px); color: var(--ink-soft); }
-.hero-digit { font-weight: 900; font-size: clamp(34px, 11vw, 48px); line-height: 1; color: var(--ink); }
 .hero-nick { font-weight: 700; font-size: clamp(14px, 4.2vw, 17px); color: var(--ink-soft); }
 .hero-label { font-weight: 700; font-size: clamp(14px, 4.2vw, 17px); color: var(--ink-soft); }
 .hero-dots { font-weight: 900; font-size: 26px; letter-spacing: 0.2em; color: var(--ink-soft); animation: dots 1s ease-in-out infinite; }
-.call-hero.rolling .hero-digit { color: var(--ink-soft); }
-.recent-strip { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
-.recent-chip {
-  font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 999px;
-  background: var(--surface-2); border: var(--bd) solid var(--line-soft); color: var(--ink-soft);
-}
-.recent-chip.latest { color: var(--ink); border-color: var(--line); background: var(--surface); }
+@keyframes ball-pop { 0% { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .hero-ball { animation: none; } }
+.recent-strip { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.recent-strip :deep(.ball.latest) { outline: 2px solid var(--primary); outline-offset: 2px; }
 .bingo-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .hint { text-align: center; color: var(--ink-soft); font-weight: 600; font-size: 14px; }
 .won-hint { color: var(--ink); font-weight: 800; }

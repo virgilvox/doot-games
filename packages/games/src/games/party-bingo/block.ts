@@ -22,13 +22,11 @@ import { type PropType, defineComponent, h } from 'vue'
 
 const mediaSlotSchema = z.object({
   number: z.string().describe("The number this slot is for, '1'..'90'."),
-  sfx: z.string().optional().describe('URL: replaces the synthesized reveal SFX for this number.'),
-  videoUrl: z.string().optional().describe('URL: clip played on the host stage beside the number.'),
-  musicUrl: z.string().optional().describe('URL: bed played during this number\u2019s draw.'),
+  image: z.string().describe('URL/path of the generated clue picture shown on this number\u2019s reveal.'),
 })
 
 export const partyBingoContentSchema = z.object({
-  media: z.array(mediaSlotSchema).default([]).describe('Per-number media manifest (URLs only); empty = all synthesized.'),
+  media: z.array(mediaSlotSchema).default([]).describe('Per-number clue manifest (images only); a number with an entry is a clue number, the rest are straight. Empty = all straight.'),
 })
 export type PartyBingoContent = z.infer<typeof partyBingoContentSchema>
 
