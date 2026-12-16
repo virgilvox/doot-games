@@ -17,12 +17,12 @@
  * a stat, never the card. Claims are verified host-side as before, now against the
  * player's DAUBED set (a cell counts only if the host saw a verified daub for it).
  */
-import { injectDootRoom } from '@doot-games/engine/vue'
-import type { GamePlugin } from '@doot-games/sdk'
-import { Icon } from '@doot-games/ui'
-import { computed, onMounted, ref, watch } from 'vue'
-import GameResults from '../../runtime/GameResults.vue'
-import { createBingoAudio } from './audio'
+import { injectDootRoom } from "@doot-games/engine/vue";
+import type { GamePlugin } from "@doot-games/sdk";
+import { Icon } from "@doot-games/ui";
+import { computed, onMounted, ref, watch } from "vue";
+import GameResults from "../../runtime/GameResults.vue";
+import { createBingoAudio } from "./audio";
 import {
   type BingoCard,
   type MediaSlot,
@@ -34,227 +34,236 @@ import {
   cornerIndices,
   freeIndex,
   isCovered,
-} from './logic'
+} from "./logic";
 
-defineProps<{ plugin: GamePlugin }>()
-const room = injectDootRoom()
-const myId = computed(() => room.me.value.id)
+defineProps<{ plugin: GamePlugin }>();
+const room = injectDootRoom();
+const myId = computed(() => room.me.value.id);
 
 interface Setup {
-  packName: string
-  size: number
-  pool: string[]
-  mode?: 'words' | 'numbers'
-  winPatterns?: WinPattern[]
-  media?: MediaSlot[]
+  packName: string;
+  size: number;
+  pool: string[];
+  mode?: "words" | "numbers";
+  winPatterns?: WinPattern[];
+  media?: MediaSlot[];
 }
 interface Result {
-  winners: Array<{ pid: string; name: string; place: number }>
-  over: boolean
+  winners: Array<{ pid: string; name: string; place: number }>;
+  over: boolean;
 }
-interface Fast { number: string; pid: string; name: string; deltaMs: number }
+interface Fast {
+  number: string;
+  pid: string;
+  name: string;
+  deltaMs: number;
+}
 
-const audio = createBingoAudio()
+const audio = createBingoAudio();
 
-const setup = ref<Setup | null>(null)
-const calls = ref<string[]>([])
-const draws = ref<string[]>([])
-const rolling = ref(false)
-const result = ref<Result | null>(null)
-const fast = ref<Fast | null>(null)
-const claimed = ref(false)
+const setup = ref<Setup | null>(null);
+const calls = ref<string[]>([]);
+const draws = ref<string[]>([]);
+const rolling = ref(false);
+const result = ref<Result | null>(null);
+const fast = ref<Fast | null>(null);
+const claimed = ref(false);
 /** Numbers this phone has daubed locally (number mode). The host re-verifies each
  *  against the card seed + drawn list; this local set is only the optimistic view. */
-const daubed = ref<Set<string>>(new Set())
+const daubed = ref<Set<string>>(new Set());
 /** Client-clock ms when each number was received as called (for honest deltas). */
-const drawAt = new Map<string, number>()
-const shakeIndex = ref<number | null>(null)
-let claimTimer: ReturnType<typeof setTimeout> | null = null
+const drawAt = new Map<string, number>();
+const shakeIndex = ref<number | null>(null);
+let claimTimer: ReturnType<typeof setTimeout> | null = null;
 
-const isNumbers = computed(() => setup.value?.mode === 'numbers')
-const patterns = computed<WinPattern[]>(() => setup.value?.winPatterns ?? ['line', 'fullhouse'])
+const isNumbers = computed(() => setup.value?.mode === "numbers");
+const patterns = computed<WinPattern[]>(() => setup.value?.winPatterns ?? ["line", "fullhouse"]);
 
 onMounted(() => {
-  room.onExtra('setup', (v) => {
-    setup.value = (v as Setup | null) ?? null
-    claimed.value = false
-    daubed.value = new Set()
-    drawAt.clear()
-  })
-  room.onExtra('calls', (v) => {
-    calls.value = (v as { calls?: string[] } | null)?.calls ?? []
-  })
-  room.onExtra('draws', (v) => {
-    const d = v as { phase?: string; draws?: string[] } | null
-    if (!d) return
-    if (d.phase === 'rolling') {
-      rolling.value = true
-      return
+  room.onExtra("setup", (v) => {
+    setup.value = (v as Setup | null) ?? null;
+    claimed.value = false;
+    daubed.value = new Set();
+    drawAt.clear();
+  });
+  room.onExtra("calls", (v) => {
+    calls.value = (v as { calls?: string[] } | null)?.calls ?? [];
+  });
+  room.onExtra("draws", (v) => {
+    const d = v as { phase?: string; draws?: string[] } | null;
+    if (!d) return;
+    if (d.phase === "rolling") {
+      rolling.value = true;
+      return;
     }
-    rolling.value = false
-    const now = Date.now()
-    const prev = new Set(draws.value)
-    draws.value = d.draws ?? []
+    rolling.value = false;
+    const now = Date.now();
+    const prev = new Set(draws.value);
+    draws.value = d.draws ?? [];
     // Stamp the client clock for every number newly called since last frame.
-    for (const n of draws.value) if (!prev.has(n)) drawAt.set(n, now)
+    for (const n of draws.value) if (!prev.has(n)) drawAt.set(n, now);
     // The daub tap IS the user gesture: unlock phone audio on any draw update.
-    void audio.start()
-  })
-  room.onExtra('result', (v) => {
-    result.value = (v as Result | null) ?? null
-  })
-  room.onExtra('fast', (v) => {
-    const f = v as Fast | null
-    if (f && f.pid === myId.value) void audio.start()
-    fast.value = f
-  })
-})
+    void audio.start();
+  });
+  room.onExtra("result", (v) => {
+    result.value = (v as Result | null) ?? null;
+  });
+  room.onExtra("fast", (v) => {
+    const f = v as Fast | null;
+    if (f && f.pid === myId.value) void audio.start();
+    fast.value = f;
+  });
+});
 
 const card = computed<BingoCard | null>(() => {
-  const s = setup.value
-  if (!s) return null
-  return buildCard(room.code.value, myId.value, s.pool, s.size)
-})
-const calledSet = computed(() => new Set(calls.value))
-const drawnSet = computed(() => new Set(draws.value))
-const fi = computed(() => (card.value ? freeIndex(card.value.size) : null))
-const lastCall = computed(() => (calls.value.length ? calls.value[calls.value.length - 1] : null))
-const lastDraw = computed(() => (draws.value.length ? draws.value[draws.value.length - 1] : null))
+  const s = setup.value;
+  if (!s) return null;
+  return buildCard(room.code.value, myId.value, s.pool, s.size);
+});
+const calledSet = computed(() => new Set(calls.value));
+const drawnSet = computed(() => new Set(draws.value));
+const fi = computed(() => (card.value ? freeIndex(card.value.size) : null));
+const lastCall = computed(() => (calls.value.length ? calls.value[calls.value.length - 1] : null));
+const lastDraw = computed(() => (draws.value.length ? draws.value[draws.value.length - 1] : null));
 
 /** Number mode: the covered set for pattern checks = this phone's daubed numbers
  *  (the optimistic mirror; the host re-verifies every daub before counting it). */
-const daubedSet = computed<Set<string>>(() => daubed.value)
+const daubedSet = computed<Set<string>>(() => daubed.value);
 
 function covered(i: number): boolean {
-  if (!card.value) return false
+  if (!card.value) return false;
   // Number mode: covered iff this phone has daubed the cell's number.
   if (isNumbers.value) {
-    if (card.value.free && i === fi.value) return true
-    const item = card.value.cells[i]
-    return !!item && daubed.value.has(item)
+    if (card.value.free && i === fi.value) return true;
+    const item = card.value.cells[i];
+    return !!item && daubed.value.has(item);
   }
   // Words mode: the auto-mark derive (unchanged).
-  return isCovered(card.value, i, calledSet.value)
+  return isCovered(card.value, i, calledSet.value);
 }
 
 /** A cell the player may tap: number mode only, its number drawn, not yet daubed. */
 function daubable(i: number): boolean {
-  if (!isNumbers.value || !card.value) return false
-  if (card.value.free && i === fi.value) return false
-  const item = card.value.cells[i]
-  return !!item && drawnSet.value.has(item) && !daubed.value.has(item)
+  if (!isNumbers.value || !card.value) return false;
+  if (card.value.free && i === fi.value) return false;
+  const item = card.value.cells[i];
+  return !!item && drawnSet.value.has(item) && !daubed.value.has(item);
 }
 
 function cellLabel(i: number): string {
-  const c = card.value
-  if (!c) return ''
-  if (c.free && i === fi.value) return 'Free space, marked'
-  const item = c.cells[i] || 'blank'
+  const c = card.value;
+  if (!c) return "";
+  if (c.free && i === fi.value) return "Free space, marked";
+  const item = c.cells[i] || "blank";
   if (isNumbers.value) {
-    const col = columnOf(item)
-    const label = col ? `${col}-${item}` : item
-    if (covered(i)) return `${label}, daubed`
-    return daubable(i) ? `${label}, tap to daub` : label
+    const col = columnOf(item);
+    const label = col ? `${col}-${item}` : item;
+    if (covered(i)) return `${label}, daubed`;
+    return daubable(i) ? `${label}, tap to daub` : label;
   }
-  return covered(i) ? `${item}, marked` : item
+  return covered(i) ? `${item}, marked` : item;
 }
 
 function daub(i: number) {
-  if (!isNumbers.value || !card.value) return
-  const c = card.value
-  if (c.free && i === fi.value) return
-  const item = c.cells[i]
-  if (!item) return
-  if (daubed.value.has(item)) return // already daubed: no-op
+  if (!isNumbers.value || !card.value) return;
+  const c = card.value;
+  if (c.free && i === fi.value) return;
+  const item = c.cells[i];
+  if (!item) return;
+  if (daubed.value.has(item)) return; // already daubed: no-op
   if (!drawnSet.value.has(item)) {
     // Not called yet: shake + soft nope blip.
-    shakeIndex.value = i
-    if (typeof window !== 'undefined') setTimeout(() => (shakeIndex.value = null), 450)
-    void audio.start().then(() => audio.sfx.nope())
-    return
+    shakeIndex.value = i;
+    if (typeof window !== "undefined") setTimeout(() => { shakeIndex.value = null }, 450);
+    void audio.start().then(() => audio.sfx.nope());
+    return;
   }
   // Daub it: haptics + tap SFX + optimistic local mark, then publish the event
   // with single-clock client deltas for the fastest-daub stats.
-  daubed.value = new Set([...daubed.value, item])
-  if (typeof navigator !== 'undefined') navigator.vibrate?.(15)
-  void audio.start().then(() => audio.sfx.daubTap())
-  const at = drawAt.get(item) ?? Date.now()
-  const daubAt = Date.now()
+  daubed.value = new Set([...daubed.value, item]);
+  if (typeof navigator !== "undefined") navigator.vibrate?.(15);
+  void audio.start().then(() => audio.sfx.daubTap());
+  const at = drawAt.get(item) ?? Date.now();
+  const daubAt = Date.now();
   room.publishExtra(`daub/${myId.value}`, {
     number: item,
     drawAt: at,
     daubAt,
     deltaMs: Math.max(0, daubAt - at),
-  } as never)
+  } as never);
 }
 
 /** The completed pattern on the DAUBED set (number mode) or the auto-marked
  *  called set (words mode), among the enabled win patterns. */
 const winPattern = computed<WinPattern | null>(() => {
-  if (!card.value) return null
-  if (isNumbers.value) return completedPattern(card.value, daubedSet.value, patterns.value)
-  return completedLines(card.value, calledSet.value).length ? 'line' : null
-})
+  if (!card.value) return null;
+  if (isNumbers.value) return completedPattern(card.value, daubedSet.value, patterns.value);
+  return completedLines(card.value, calledSet.value).length ? "line" : null;
+});
 const lineSet = computed(() => {
-  if (!card.value || !winPattern.value) return new Set<number>()
-  if (winPattern.value === 'line') {
-    const coveredSet = isNumbers.value ? daubedSet.value : calledSet.value
-    return new Set(completedLines(card.value, coveredSet)[0] ?? [])
+  if (!card.value || !winPattern.value) return new Set<number>();
+  if (winPattern.value === "line") {
+    const coveredSet = isNumbers.value ? daubedSet.value : calledSet.value;
+    return new Set(completedLines(card.value, coveredSet)[0] ?? []);
   }
-  if (winPattern.value === 'corners') return new Set(cornerIndices(card.value.size))
-  return new Set<number>()
-})
-const amWinner = computed(() => result.value?.winners.find((w) => w.pid === myId.value) ?? null)
+  if (winPattern.value === "corners") return new Set(cornerIndices(card.value.size));
+  return new Set<number>();
+});
+const amWinner = computed(() => result.value?.winners.find((w) => w.pid === myId.value) ?? null);
 
 const patternClaimText = computed(() => {
-  if (winPattern.value === 'fullhouse') return 'Full house! Tap Bingo to claim it.'
-  if (winPattern.value === 'corners') return 'Corners complete! Tap Bingo to claim it.'
-  return 'You have a line. Tap Bingo to claim it.'
-})
+  if (winPattern.value === "fullhouse") return "Full house! Tap Bingo to claim it.";
+  if (winPattern.value === "corners") return "Corners complete! Tap Bingo to claim it.";
+  return "You have a line. Tap Bingo to claim it.";
+});
 
 const status = computed(() => {
-  if (claimed.value) return amWinner.value ? 'Bingo confirmed. Watch the big screen.' : 'Checking your card...'
-  if (winPattern.value) return patternClaimText.value
+  if (claimed.value)
+    return amWinner.value ? "Bingo confirmed. Watch the big screen." : "Checking your card...";
+  if (winPattern.value) return patternClaimText.value;
   if (isNumbers.value) {
-    if (rolling.value) return 'A number is rolling...'
+    if (rolling.value) return "A number is rolling...";
     if (lastDraw.value) {
-      const col = columnOf(lastDraw.value)
-      const label = col ? `${col}-${lastDraw.value}` : lastDraw.value
-      const mine = card.value?.cells.includes(lastDraw.value)
-      return mine ? `Just called: ${label} - it's on your card, tap it!` : `Just called: ${label}`
+      const col = columnOf(lastDraw.value);
+      const label = col ? `${col}-${lastDraw.value}` : lastDraw.value;
+      const mine = card.value?.cells.includes(lastDraw.value);
+      return mine ? `Just called: ${label} - it's on your card, tap it!` : `Just called: ${label}`;
     }
-    return 'Waiting for the first number...'
+    return "Waiting for the first number...";
   }
-  if (lastCall.value) return `Just called: ${lastCall.value}`
-  return 'Waiting for the first call...'
-})
+  if (lastCall.value) return `Just called: ${lastCall.value}`;
+  return "Waiting for the first call...";
+});
 
 function claim() {
-  if (!winPattern.value || claimed.value) return
-  claimed.value = true
-  room.publishExtra(`claim/${myId.value}`, { type: winPattern.value } as never)
+  if (!winPattern.value || claimed.value) return;
+  claimed.value = true;
+  room.publishExtra(`claim/${myId.value}`, { type: winPattern.value } as never);
   // Safety net: if the host never confirms (a lost claim message), revert so the button
   // returns and the player can shout again rather than hang on "Checking..." forever.
   // Generous (8s) so a slow relay round-trip doesn't flap the button back mid-verify;
   // re-claims are keyed by pid on the host, so a repeat can never double-win.
-  if (claimTimer) clearTimeout(claimTimer)
+  if (claimTimer) clearTimeout(claimTimer);
   claimTimer = setTimeout(() => {
-    if (!amWinner.value) claimed.value = false
-  }, 8000)
+    if (!amWinner.value) claimed.value = false;
+  }, 8000);
 }
 
 watch(amWinner, (w) => {
   if (w && claimTimer) {
-    clearTimeout(claimTimer)
-    claimTimer = null
+    clearTimeout(claimTimer);
+    claimTimer = null;
   }
-})
+});
 // A fresh deal (host restarts) clears the local claim + daub state.
-watch(() => setup.value?.pool.length, () => {
-  claimed.value = false
-  daubed.value = new Set()
-  drawAt.clear()
-})
+watch(
+  () => setup.value?.pool.length,
+  () => {
+    claimed.value = false;
+    daubed.value = new Set();
+    drawAt.clear();
+  },
+);
 </script>
 
 <template>

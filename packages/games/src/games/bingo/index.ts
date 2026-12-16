@@ -11,30 +11,42 @@
  * round to sit on. All the win detection and scoring is the pure, tested logic in
  * `logic.ts`. Nothing is withheld (a card is public), so there is no answer redaction.
  */
-import { defineGame } from '@doot-games/sdk'
-import { bingoBlock } from '../../blocks/bingo/block'
-import { BINGO_PACKS, DEFAULT_SIZE } from './logic'
-import BingoHost from './Host.vue'
-import BingoPlayer from './Player.vue'
+import { defineGame } from "@doot-games/sdk";
+import { bingoBlock } from "../../blocks/bingo/block";
+import BingoHost from "./Host.vue";
+import BingoPlayer from "./Player.vue";
+import { BINGO_PACKS, DEFAULT_SIZE } from "./logic";
 
-const packs = BINGO_PACKS.map((p) => ({ key: p.key, name: p.name, blurb: p.blurb, items: p.items }))
+const packs = BINGO_PACKS.map((p) => ({
+  key: p.key,
+  name: p.name,
+  blurb: p.blurb,
+  items: p.items,
+}));
 
 export const bingo = defineGame({
   manifest: {
-    id: 'bingo',
-    name: 'Bingo',
-    version: '0.1.0',
-    description: 'Everyone gets a unique card. The host calls it; mark yours and race to a line. First bingo wins.',
-    author: 'Doot',
+    id: "bingo",
+    name: "Bingo",
+    version: "0.1.0",
+    description:
+      "Everyone gets a unique card. The host calls it; mark yours and race to a line. First bingo wins.",
+    author: "Doot",
     capabilities: [],
     minPlayers: 2,
     flagship: true,
   },
   blocks: [bingoBlock],
   components: { Host: BingoHost, Player: BingoPlayer },
-  defaultConfig: { title: 'Bingo', rounds: [{ block: 'bingo', content: { size: DEFAULT_SIZE, packs } }] },
+  defaultConfig: {
+    title: "Bingo",
+    rounds: [{ block: "bingo", content: { size: DEFAULT_SIZE, packs } }],
+  },
   // Built-in packs only (no creator deck yet); buildConfig keeps the flagship contract
   // and hands the same packs through. The per-room call order + the per-player cards are
   // both seeded by the room code at runtime, so each session already plays differently.
-  buildConfig: () => ({ title: 'Bingo', rounds: [{ block: 'bingo', content: { size: DEFAULT_SIZE, packs } }] }),
-})
+  buildConfig: () => ({
+    title: "Bingo",
+    rounds: [{ block: "bingo", content: { size: DEFAULT_SIZE, packs } }],
+  }),
+});
