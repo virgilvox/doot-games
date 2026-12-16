@@ -1,18 +1,33 @@
 import { describe, expect, it } from 'vitest'
 import {
+  BINGO_COLUMNS,
   BINGO_PACKS,
   type BingoCard,
+  DEFAULT_WIN_PATTERNS,
+  NUMBER_POOL,
+  NUMBER_SIZE,
+  type WinPattern,
   bingoLeaderboard,
   buildCard,
   callOrder,
   cellsNeeded,
   completedLines,
+  completedPattern,
+  columnOf,
+  cornerIndices,
+  fastestDaub,
   freeIndex,
   hasBingo,
+  hasCorners,
+  hasFullHouse,
   isCovered,
   lines,
+  mediaFor,
   placePoints,
+  plausibleDaubMs,
+  rankFastest,
   verifyClaim,
+  verifyDaub,
 } from './logic'
 
 const POOL = Array.from({ length: 40 }, (_, i) => `item-${i}`)
@@ -167,5 +182,188 @@ describe('packs', () => {
       expect(distinct.size, `${pack.key} has dupes`).toBe(pack.items.length)
       expect(distinct.size, `${pack.key} too small for 5x5`).toBeGreaterThanOrEqual(cellsNeeded(5))
     }
+  })
+})
+
+describe('number mode: pool + columns', () => {
+  it('NUMBER_POOL is exactly 1..75 as strings', () => {
+    expect(NUMBER_POOL).toHaveLength(75)
+    expect(NUMBER_POOL[0]).toBe('1')
+    expect(NUMBER_POOL[74]).toBe('75')
+    expect(new Set(NUMBER_POOL).size).toBe(75)
+  })
+
+  it('NUMBER_SIZE is the canonical 5x5', () => {
+    expect(NUMBER_SIZE).toBe(5)
+  })
+
+  it('columnOf maps 1-75 onto B/I/N/G/O in 15-number bands', () => {
+    expect(columnOf('1')).toBe('B')
+    expect(columnOf('15')).toBe('B')
+    expect(columnOf('16')).toBe('I')
+    expect(columnOf('30')).toBe('I')
+    expect(columnOf('31')).toBe('N')
+    expect(columnOf('45')).toBe('N')
+    expect(columnOf('46')).toBe('G')
+    expect(columnOf('60')).toBe('G')
+    expect(columnOf('61')).toBe('O')
+    expect(columnOf('75')).toBe('O')
+    expect(columnOf(12)).toBe('B')
+    expect(columnOf(48)).toBe('G')
+  })
+
+  it('columnOf rejects out-of-range and junk', () => {
+    expect(columnOf('0')).toBeNull()
+    expect(columnOf('76')).toBeNull()
+    expect(columnOf('abc')).toBeNull()
+    expect(columnOf('')).toBeNull()
+  })
+
+  it('deals a 5x5 number card whose cells are all valid 1-75 numbers', () => {
+    const card = buildCard('ROOM', 'p_a', NUMBER_POOL, NUMBER_SIZE)
+    expect(card.free).toBe(true)
+    expect(card.cells[freeIndex(5)]).toBe('')
+    for (const c of card.cells) {
+      if (c === '') continue
+      expect(Number.parseInt(c, 10)).toBeGreaterThanOrEqual(1)
+      expect(Number.parseInt(c, 10)).toBeLessThanOrEqual(75)
+      expect(columnOf(c)).not.toBeNull()
+    }
+  })
+
+  it('every column letter appears exactly 5 times across the 75 numbers', () => {
+    for (const letter of BINGO_COLUMNS) {
+      expect(NUMBER_POOL.filter((n) => columnOf(n) === letter)).toHaveLength(15)
+    }
+  })
+})
+
+describe('corners + full house', () => {
+  const card3: BingoCard = { size: 3, free: true, cells: ['a', 'b', 'c', 'd', '', 'e', 'f', 'g', 'h'] }
+
+  it('cornerIndices picks the four corners', () => {
+    expect(cornerIndices(3)).toEqual([0, 2, 6, 8])
+    expect(cornerIndices(5)).toEqual([0, 4, 20, 24])
+  })
+
+  it('hasCorners needs all four corners covered', () => {
+    expect(hasCorners(card3, new Set(['a', 'c', 'f', 'h']))).toBe(true)
+    expect(hasCorners(card3, new Set(['a', 'c', 'f']))).toBe(false)
+    // The free center is never a corner: it can't stand in for one.
+    expect(hasCorners(card3, new Set(['a', 'c', 'f', '']))).toBe(false)
+  })
+
+  it('hasFullHouse needs every cell covered, free center included', () => {
+    expect(hasFullHouse(card3, new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']))).toBe(true)
+    expect(hasFullHouse(card3, new Set(['a', 'b', 'c', 'd', 'f', 'g', 'h']))).toBe(false)
+    expect(hasFullHouse(card3, new Set())).toBe(false)
+  })
+})
+
+describe('completedPattern', () => {
+  const card3: BingoCard = { size: 3, free: true, cells: ['a', 'b', 'c', 'd', '', 'e', 'f', 'g', 'h'] }
+  const all: readonly WinPattern[] = ['line', 'corners', 'fullhouse']
+
+  it('returns null when no enabled pattern is complete', () => {
+    expect(completedPattern(card3, new Set(['a', 'b']), all)).toBeNull()
+  })
+
+  it('detects a line through the free center', () => {
+    expect(completedPattern(card3, new Set(['b', 'g']), all)).toBe('line')
+  })
+
+  it('detects corners (with line/fullhouse disabled)', () => {
+    expect(completedPattern(card3, new Set(['a', 'c', 'f', 'h']), ['corners'])).toBe('corners')
+  })
+
+  it('detects full house (with line disabled)', () => {
+    expect(completedPattern(card3, new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']), ['fullhouse'])).toBe('fullhouse')
+  })
+
+  it('respects the enabled pattern list', () => {
+    // Three corners + the free center DO complete the anti-diagonal, so the
+    // corners-only set claims 'line' when line is enabled and nothing when it
+    // is not - the enabled list decides, not the pattern detection.
+    expect(completedPattern(card3, new Set(['a', 'c', 'f', 'h']), ['line'])).toBe('line')
+    expect(completedPattern(card3, new Set(['a', 'c', 'f', 'h']), ['corners'])).toBe('corners')
+    expect(completedPattern(card3, new Set(['a', 'b', 'c', 'e']), ['corners'])).toBeNull()
+    expect(completedPattern(card3, new Set(['a', 'c', 'f', 'h']), ['corners'])).toBe('corners')
+    // Default patterns are line + fullhouse.
+    expect(completedPattern(card3, new Set(['a', 'c', 'f', 'h']), DEFAULT_WIN_PATTERNS)).toBe('line')
+  })
+
+  it('prefers line when both line and fullhouse are complete', () => {
+    const covered = new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
+    expect(completedPattern(card3, covered, all)).toBe('line')
+  })
+})
+
+describe('verifyDaub (host-side recompute)', () => {
+  it('confirms a daub only when the number is on the card AND drawn', () => {
+    const pid = 'p_zoe'
+    const card = buildCard('ROOM', pid, NUMBER_POOL, 5)
+    const onCard = card.cells.find((c) => c !== '')!
+    const notOnCard = NUMBER_POOL.find((n) => !card.cells.includes(n))!
+    const drawn = new Set([onCard, notOnCard])
+    expect(verifyDaub('ROOM', pid, NUMBER_POOL, 5, onCard, drawn)).toBe(true)
+    // On the card but not drawn yet -> rejected.
+    expect(verifyDaub('ROOM', pid, NUMBER_POOL, 5, notOnCard, new Set([onCard]))).toBe(false)
+    // A different player's card doesn't have it -> rejected even when drawn.
+    expect(verifyDaub('ROOM', 'p_other', NUMBER_POOL, 5, onCard, drawn)).toBe(false)
+  })
+
+  it('rejects junk numbers from a tampered client', () => {
+    expect(verifyDaub('ROOM', 'p_a', NUMBER_POOL, 5, '999', new Set(['999']))).toBe(false)
+    expect(verifyDaub('ROOM', 'p_a', NUMBER_POOL, 5, '', new Set(['']))).toBe(false)
+    // The free center is never daubable: an empty-string cell holds no number.
+    expect(verifyDaub('ROOM', 'p_a', NUMBER_POOL, 5, '0', new Set(['0']))).toBe(false)
+  })
+})
+
+describe('fastest-daub ranking', () => {
+  const ev = (pid: string, number: string, deltaMs: number) => ({ pid, name: pid, number, deltaMs })
+
+  it('plausibleDaubMs rejects sub-50ms and non-finite deltas', () => {
+    expect(plausibleDaubMs(49)).toBe(false)
+    expect(plausibleDaubMs(50)).toBe(true)
+    expect(plausibleDaubMs(420)).toBe(true)
+    expect(plausibleDaubMs(NaN)).toBe(false)
+    expect(plausibleDaubMs(Infinity)).toBe(false)
+    expect(plausibleDaubMs(-5)).toBe(false)
+  })
+
+  it('rankFastest keeps the min plausible delta per number', () => {
+    const best = rankFastest([
+      ev('p_a', '12', 900),
+      ev('p_b', '12', 420),
+      ev('p_c', '12', 1500),
+      ev('p_a', '23', 700),
+    ])
+    expect(best.get('12')?.pid).toBe('p_b')
+    expect(best.get('12')?.deltaMs).toBe(420)
+    expect(best.get('23')?.pid).toBe('p_a')
+    expect(best.size).toBe(2)
+  })
+
+  it('rankFastest ignores forged sub-50ms deltas', () => {
+    const best = rankFastest([ev('p_bot', '12', 0), ev('p_real', '12', 600)])
+    expect(best.get('12')?.pid).toBe('p_real')
+  })
+
+  it('fastestDaub finds the single fastest daub of the night', () => {
+    const events = [ev('p_a', '12', 900), ev('p_b', '23', 300), ev('p_c', '34', 120)]
+    expect(fastestDaub(events)?.pid).toBe('p_c')
+    expect(fastestDaub([])).toBeNull()
+    expect(fastestDaub([ev('p_bot', '12', 1)])).toBeNull()
+  })
+})
+
+describe('media manifest', () => {
+  it('mediaFor finds a slot by number and falls back to null', () => {
+    const media = [{ number: '12', sfx: 'https://x/12.mp3' }, { number: '48', videoUrl: 'https://x/48.mp4' }]
+    expect(mediaFor(media, '12')?.sfx).toBe('https://x/12.mp3')
+    expect(mediaFor(media, '48')?.videoUrl).toBe('https://x/48.mp4')
+    expect(mediaFor(media, '75')).toBeNull()
+    expect(mediaFor([], '12')).toBeNull()
   })
 })

@@ -192,3 +192,137 @@ export const BINGO_PACKS: BingoPack[] = [
 export function packByKey(key: string): BingoPack {
   return BINGO_PACKS.find((p) => p.key === key) ?? BINGO_PACKS[0]!
 }
+
+// ── Number mode: 75-ball US style ─────────────────────────────────────────────
+// The canonical BINGO card: numbers 1-75 in columns B(1-15) I(16-30) N(31-45)
+// G(46-60) O(61-75). Number mode ships 5x5 only (free center); the existing
+// seeded deal (`buildCard`) is reused UNMODIFIED with the numbers as the pool,
+// so cards stay deterministic and reconnect-safe.
+
+/** The 75-ball pool as strings '1'..'75' (numbers ride the relay as strings). */
+export const NUMBER_POOL: string[] = Array.from({ length: 75 }, (_, i) => String(i + 1))
+
+/** Number mode ships the canonical 5x5 card only. */
+export const NUMBER_SIZE: BingoSize = 5
+
+export const BINGO_COLUMNS = ['B', 'I', 'N', 'G', 'O'] as const
+export type BingoColumn = (typeof BINGO_COLUMNS)[number]
+
+/** The column letter a 1-75 number belongs to ('B-12' style). null for anything
+ *  outside 1-75 (a blank short-pool cell, or junk from a tampered client). */
+export function columnOf(n: string | number): BingoColumn | null {
+  const v = typeof n === 'number' ? n : Number.parseInt(n, 10)
+  if (!Number.isFinite(v) || v < 1 || v > 75) return null
+  return BINGO_COLUMNS[Math.floor((v - 1) / 15)] ?? null
+}
+
+/** The four corner cell indices of a size x size card (size must be even >= 2). */
+export function cornerIndices(size: number): number[] {
+  return [0, size - 1, size * (size - 1), size * size - 1]
+}
+
+/** Are all four corners covered? (The free center is never a corner, so this is
+ *  purely about the four corner cells.) */
+export function hasCorners(card: BingoCard, covered: ReadonlySet<string>): boolean {
+  return cornerIndices(card.size).every((i) => isCovered(card, i, covered))
+}
+
+/** Is every cell covered (the free center counts)? Blackout / full house. */
+export function hasFullHouse(card: BingoCard, covered: ReadonlySet<string>): boolean {
+  return card.cells.every((_, i) => isCovered(card, i, covered))
+}
+
+export type WinPattern = 'line' | 'corners' | 'fullhouse'
+export const WIN_PATTERNS: WinPattern[] = ['line', 'corners', 'fullhouse']
+export const DEFAULT_WIN_PATTERNS: WinPattern[] = ['line', 'fullhouse']
+
+/** Does the card complete any of `patterns` against the covered set? Returns the
+ *  first matching pattern (line wins ties: it is the classic claim). */
+export function completedPattern(
+  card: BingoCard,
+  covered: ReadonlySet<string>,
+  patterns: readonly WinPattern[],
+): WinPattern | null {
+  if (patterns.includes('line') && hasBingo(card, covered)) return 'line'
+  if (patterns.includes('fullhouse') && hasFullHouse(card, covered)) return 'fullhouse'
+  if (patterns.includes('corners') && hasCorners(card, covered)) return 'corners'
+  return null
+}
+
+/** Host-side daub verification: re-derive the claimant's card from the seed and
+ *  confirm `number` is genuinely on it AND genuinely drawn. A tampered phone can
+ *  only publish daubs for numbers it (would) have, already called. */
+export function verifyDaub(
+  seed: string,
+  pid: string,
+  pool: string[],
+  size: number,
+  number: string,
+  drawn: ReadonlySet<string>,
+): boolean {
+  // A real daub is always a 1-75 number; the free center's empty string and junk
+  // from a tampered client never verify (an empty cell holds no number).
+  if (!columnOf(number) || !drawn.has(number)) return false
+  const card = buildCard(seed, pid, pool, size)
+  return card.cells.some((c) => c === number)
+}
+
+/** A verified daub event the host keeps for fastest-daub stats. */
+export interface DaubEvent {
+  pid: string
+  name: string
+  number: string
+  /** Single-clock interval on the phone: tap time minus the time the number was
+   *  received as called. Skew-free by construction. */
+  deltaMs: number
+}
+
+/** Deltas below this are physically impossible for a human; the host clamps them
+ *  up instead of trusting a tampered client's "0 ms" record. */
+export const MIN_PLAUSIBLE_DAUB_MS = 50
+
+/** Is this daub delta plausible (a real human reaction, not a forged zero)? */
+export function plausibleDaubMs(deltaMs: number): boolean {
+  return Number.isFinite(deltaMs) && deltaMs >= MIN_PLAUSIBLE_DAUB_MS
+}
+
+/** Per-number fastest daub: the min plausible delta for each number, in the order
+ *  the numbers first set a record. Only verified daubs should be fed in. */
+export function rankFastest(events: readonly DaubEvent[]): Map<string, DaubEvent> {
+  const best = new Map<string, DaubEvent>()
+  for (const e of events) {
+    if (!plausibleDaubMs(e.deltaMs)) continue
+    const cur = best.get(e.number)
+    if (!cur || e.deltaMs < cur.deltaMs) best.set(e.number, e)
+  }
+  return best
+}
+
+/** The single fastest daub of the night across all numbers (for the results row). */
+export function fastestDaub(events: readonly DaubEvent[]): DaubEvent | null {
+  let best: DaubEvent | null = null
+  for (const e of events) {
+    if (!plausibleDaubMs(e.deltaMs)) continue
+    if (!best || e.deltaMs < best.deltaMs) best = e
+  }
+  return best
+}
+
+/** Per-number media manifest: real clips drop in later per number; v1 ships an
+ *  empty manifest and everything is synthesized. URLs only - bytes never ride the
+ *  relay (the 64 KB frame cap applies to payloads, not to these links). */
+export interface MediaSlot {
+  /** '1'..'75' */
+  number: string
+  /** URL: replaces the synthesized reveal SFX for this number. */
+  sfx?: string
+  /** URL: clip played on the host stage beside the number. */
+  videoUrl?: string
+  /** URL: bed played during this number's draw. */
+  musicUrl?: string
+}
+
+/** Look up a number's media slot (absent entry => synthesized fallback). */
+export function mediaFor(media: readonly MediaSlot[], number: string): MediaSlot | null {
+  return media.find((m) => m.number === number) ?? null
+}
