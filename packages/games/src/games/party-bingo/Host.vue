@@ -104,7 +104,7 @@ function parseMedia(text: string): MediaSlot[] {
     }
     const number = line.slice(0, eq).trim();
     const url = line.slice(eq + 1).trim();
-    if (!/^\d+$/.test(number) || Number(number) < 1 || Number(number) > 75) {
+    if (!/^\d+$/.test(number) || Number(number) < 1 || Number(number) > 90) {
       bad.push(line);
       continue;
     }
@@ -127,7 +127,7 @@ function togglePattern(p: WinPattern) {
 }
 
 // ── Live state ───────────────────────────────────────────────────────────────
-const pool = ref<string[]>([]); // the 75 numbers (frozen at start)
+const pool = ref<string[]>([]); // the 90 numbers (frozen at start)
 const order = ref<string[]>([]); // the seeded draw order
 const calledCount = ref(0);
 const winners = ref<Winner[]>([]);
@@ -587,7 +587,7 @@ onBeforeUnmount(() => {
       <div class="lobby-actions">
         <DButton variant="primary" size="lg" :disabled="!content || room.players.value.length < 1" @click="startGame">Start bingo</DButton>
       </div>
-      <p class="note">Standard 75-ball number bingo on 5x5 cards. Numbers roll in with a drumroll; players tap their own cells to daub, and the room highlights the fastest daub of each number.</p>
+      <p class="note">Classic 90-ball UK bingo on 3x9 tickets. Numbers roll in with a drumroll; players tap their own cells to daub, and the room highlights the fastest daub of each number.</p>
     </section>
   </div>
 

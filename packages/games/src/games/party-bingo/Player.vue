@@ -176,6 +176,11 @@ const ticket = computed<BingoTicket | null>(() => {
 const drawnSet = computed(() => new Set(draws.value));
 const lastDraw = computed(() => (draws.value.length ? draws.value[draws.value.length - 1] : null));
 const lastCol = computed(() => (lastDraw.value ? columnNumber(lastDraw.value) : null));
+/** The number range a 0-based column holds, for the ticket's column header strip. */
+function colHeader(col: number): string {
+  const r = columnRange(col);
+  return r ? `${r[0]}-${r[1]}` : "";
+}
 const lastNick = computed(() => (lastDraw.value ? nicknameFor(lastDraw.value) : ""));
 /** The most recent calls, newest first, for the "recent" strip (max 6). */
 const recent = computed(() => [...draws.value].reverse().slice(0, 6));
@@ -368,9 +373,9 @@ watch(
       </div>
 
       <!-- Column header strip over the 3x9 ticket: the number range each column
-           holds (1-9, 10-19, ... 81-90), so players can scan by column. -->
+           holds (1-9, 10-19, ... 80-90), so players can scan by column. -->
       <div class="col-strip" aria-hidden="true">
-        <span v-for="c in 9" :key="c" class="col-h">{{ (c - 1) * 10 + 1 }}-{{ c * 10 }}</span>
+        <span v-for="c in 9" :key="c" class="col-h">{{ colHeader(c - 1) }}</span>
       </div>
 
       <ul class="grid" :style="{ gridTemplateColumns: `repeat(${ticket.cols}, 1fr)` }" aria-label="Your bingo ticket">
