@@ -23,6 +23,7 @@
  */
 import { defineGame } from '@doot-games/sdk'
 import { partyBingoBlock } from './block'
+import { DEFAULT_CLUES } from './clues'
 import PartyBingoHost from './Host.vue'
 import PartyBingoPlayer from './Player.vue'
 
@@ -42,7 +43,7 @@ export const partyBingo = defineGame({
   components: { Host: PartyBingoHost, Player: PartyBingoPlayer },
   defaultConfig: {
     title: 'Party Bingo',
-    rounds: [{ block: 'partybingo', content: { media: [] } }],
+    rounds: [{ block: 'partybingo', content: { media: DEFAULT_CLUES } }],
   },
   // No creator deck yet; buildConfig keeps the flagship contract shape and hands
   // the same content through. The per-room draw order + the per-player cards are
@@ -50,6 +51,6 @@ export const partyBingo = defineGame({
   // differently.
   buildConfig: () => ({
     title: 'Party Bingo',
-    rounds: [{ block: 'partybingo', content: { media: [] } }],
+    rounds: [{ block: 'partybingo', content: { media: DEFAULT_CLUES } }],
   }),
 })
