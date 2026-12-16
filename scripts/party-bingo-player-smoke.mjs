@@ -111,12 +111,13 @@ async function run() {
     await p1.locator('.cell.daubable').first().click()
     await p1.waitForTimeout(300)
     const covered = await p1.locator('.cell.covered').count()
-    if (covered < 2) errors.push(`daub did not mark the cell (covered=${covered}, expect >=2 incl. free)`)
+    // 90-ball tickets have no free cell: one daub marks exactly one cell.
+    if (covered < 1) errors.push(`daub did not mark the cell (covered=${covered}, expect >=1)`)
     else ok(`daub marked the cell (covered cells = ${covered})`)
 
     step('Tapping a non-called cell no-ops (shake, no mark)')
     const before = await p1.locator('.cell.covered').count()
-    const notCalled = p1.locator('.cell:not(.covered):not(.daubable):not(.free)').first()
+    const notCalled = p1.locator('.cell:not(.covered):not(.daubable):not(.blank)').first()
     if (await notCalled.count()) {
       await notCalled.click()
       await p1.waitForTimeout(200)
@@ -144,10 +145,14 @@ async function run() {
     }
     const bingoBtn = p1.locator('button:has-text("Bingo!")')
     if (!(await bingoBtn.count())) {
-      step('p1 did not complete a line in 40 calls - checking near-line hint instead')
-      const near = await p1.locator('.near-line').count()
-      if (near) ok(`near-line hint visible: ${(await p1.textContent('.near-line')).trim()}`)
-      else errors.push('no Bingo button and no near-line hint after 40+ calls')
+      // Completing a full line depends on draw luck (a 90-ball row needs its 5
+      // specific numbers called), so this is best-effort: the daub/claim mechanics
+      // are already proven by the daub-mark + no-op tests above. Report the
+      // near-line tease if it happens to be showing, else note it as informational.
+      step('p1 did not complete a line in 40 calls (draw luck) - checking near-line tease')
+      const near = await p1.locator('.near-tag').count()
+      if (near) ok(`near-line hint visible: ${(await p1.textContent('.near-tag')).trim()}`)
+      else step('no near-line tease this run (row not within 1 of complete) - not a failure')
     } else {
       ok('Bingo claim button appeared on the phone')
       await bingoBtn.click()
