@@ -2,8 +2,13 @@
  * The traditional British bingo calls ("bingo lingo") for 1-90, sourced from
  * Wikipedia's "List of British bingo nicknames" (the classic Cockney rhyming
  * slang + visual calls). The game is 90-ball, so the full 1-90 list is mapped:
- * the iconic 76-90 calls (trombones, two fat ladies, top of the shop...) are all
- * here.
+ * the iconic 76-90 calls (trombones, two little eights, top of the shop...) are
+ * all here.
+ *
+ * Content policy: calls a UK 20-60 audience will get, nothing contentious. The
+ * body-shape calls ("two fat ladies", "fat lady with a walking stick") and other
+ * dated/offensive variants are replaced with neutral alternatives (e.g. 88 is
+ * "Two little eights", 81 is "Stop and run", 80 is "Eight and a zero").
  *
  * Each entry: the canonical call players chant, plus alternates worth showing.
  * Pure data + lookup, unit-tested.
@@ -27,7 +32,7 @@ export const NICKNAMES: Record<string, NicknameEntry> = {
   '7': { call: 'Lucky', alternates: ["Gawd's in 'eaven"] },
   '8': { call: 'Garden gate', alternates: ['Harry Tate'] },
   '9': { call: "Doctor's orders", alternates: ['Cough, cough!'] },
-  '10': { call: 'Downing Street', alternates: ["Andy's den", 'Cocks an\' hen'] },
+  '10': { call: 'Downing Street', alternates: ['Cocks an\' hen'] },
   '11': { call: 'Legs eleven', alternates: ['Legs Eleven is innocent!'] },
   '12': { call: 'One dozen' },
   '13': { call: 'Unlucky for some' },
