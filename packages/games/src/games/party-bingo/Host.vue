@@ -91,6 +91,8 @@ const mediaText = ref("");
 const mediaError = ref("");
 /** The manifest this game actually runs with (pasted lines win over block content). */
 const setupMedia = ref<MediaSlot[]>([]);
+/** Real-media video clip for the number now showing (host stage), if any. */
+const stageVideo = ref<string | null>(null);
 function parseMedia(text: string): MediaSlot[] {
   const slots: MediaSlot[] = [];
   const bad: string[] = [];
@@ -259,6 +261,11 @@ function revealNext() {
       const cue = nicknameSfxFor(n);
       if (cue) audio.sfx.nicknameCue(cue);
     }
+    // Real media extras: a video clip plays on the stage, a music bed loops
+    // under the number until the next draw (or stopMusic on teardown).
+    stageVideo.value = slot?.videoUrl ?? null;
+    if (slot?.musicUrl) void audio.sfx.playUrl(slot.musicUrl);
+    else audio.sfx.stopMusic();
   }
   scheduleAuto();
 }
@@ -628,6 +635,15 @@ onBeforeUnmount(() => {
         <div v-if="lastNickname" class="nickname-call" role="status" aria-live="polite">
           &ldquo;{{ lastNickname }}&rdquo;
         </div>
+        <video
+          v-if="stageVideo"
+          class="stage-video"
+          :src="stageVideo"
+          autoplay
+          muted
+          playsinline
+          aria-label="Clip for the called number"
+        />
       </template>
       <h1 v-else class="big-call dim">Tap "Roll the first number" to begin</h1>
     </div>
@@ -694,6 +710,7 @@ onBeforeUnmount(() => {
 .big-number { display: flex; align-items: baseline; gap: 14px; }
 .nickname-call { font-weight: 900; font-size: clamp(20px, 4.4vw, 44px); line-height: 1.1; color: var(--primary); animation: nickname-in 0.35s ease-out; max-width: 22ch; }
 @keyframes nickname-in { from { opacity: 0; transform: translateY(8px) scale(0.94); } to { opacity: 1; transform: none; } }
+.stage-video { margin-top: 10px; max-width: min(420px, 80%); max-height: 30vh; border-radius: 12px; border: var(--bd) solid var(--line-soft); background: #000; }
 .bn-letter { font-weight: 900; font-size: clamp(30px, 6vw, 64px); color: var(--ink-soft); }
 .bn-digit { font-weight: 900; font-size: clamp(48px, 10vw, 110px); line-height: 1; font-variant-numeric: tabular-nums; }
 .call-card[data-col='B'] .bn-letter { color: #d64545; }

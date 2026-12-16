@@ -33,6 +33,8 @@ export interface PartyBingoSfx {
   /** Play a real per-number clip (from the media manifest) instead of the
    *  synthesized cue. Resolves when it ends (or immediately on failure). */
   playUrl(url: string): Promise<void>;
+  /** Stop any playing per-number music bed (called on the next draw/teardown). */
+  stopMusic(): void;
 }
 
 export interface PartyBingoAudio {
@@ -66,6 +68,7 @@ const NOOP_SFX: PartyBingoSfx = {
   columnTone() {},
   nicknameCue() {},
   async playUrl() {},
+  stopMusic() {},
 };
 
 /**
@@ -88,6 +91,8 @@ export function createPartyBingoAudio(): PartyBingoAudio {
   let ctx: AudioContext | null = null;
   let master: GainNode | null = null;
   let sfxBus: GainNode | null = null;
+  /** The currently playing per-number music bed, if any (for stopMusic). */
+  let musicSource: AudioBufferSourceNode | null = null;
   let ambientBus: GainNode | null = null;
   let ambientNodes: Array<OscillatorNode | GainNode> = [];
   let ambientOn = false;
@@ -420,12 +425,32 @@ export function createPartyBingoAudio(): PartyBingoAudio {
         g.gain.value = 0.9;
         src.connect(g);
         g.connect(sfxBus as GainNode);
+        musicSource = src;
         await new Promise<void>((resolve) => {
-          src.onended = () => resolve();
+          src.onended = () => {
+            if (musicSource === src) musicSource = null;
+            resolve();
+          };
           src.start();
         });
       } catch {
         /* silent: synthesized fallback already played */
+      }
+    },
+
+    stopMusic() {
+      try {
+        if (musicSource) {
+          musicSource.onended = null;
+          try {
+            musicSource.stop();
+          } catch {
+            /* already stopped */
+          }
+          musicSource = null;
+        }
+      } catch {
+        /* silent */
       }
     },
   };
@@ -468,6 +493,15 @@ export function createPartyBingoAudio(): PartyBingoAudio {
 
     stop() {
       try {
+        if (musicSource) {
+          musicSource.onended = null;
+          try {
+            musicSource.stop();
+          } catch {
+            /* already stopped */
+          }
+          musicSource = null;
+        }
         for (const n of ambientNodes) {
           if (n instanceof OscillatorNode) n.stop();
           n.disconnect();
