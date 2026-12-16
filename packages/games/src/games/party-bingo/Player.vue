@@ -29,6 +29,7 @@ import {
   completedPattern,
   cornerIndices,
   freeIndex,
+  lineProgress,
   plusIndices,
 } from "./logic";
 import { nicknameFor } from "./nicknames";
@@ -117,6 +118,16 @@ const lastDraw = computed(() => (draws.value.length ? draws.value[draws.value.le
 /** The covered set for pattern checks = this phone's daubed numbers (the
  *  optimistic mirror; the host re-verifies every daub before counting it). */
 const daubedSet = computed<Set<string>>(() => daubed.value);
+
+/** Near-line progress on the daubed set: the most-covered line and how many cells
+ *  it still needs. Only surfaced as a "one away" tease when a line is genuinely
+ *  close (need === 1) and not yet complete, so it never competes with the claim
+ *  prompt or the "just called" status. */
+const nearLine = computed(() => {
+  if (!card.value) return null;
+  const p = lineProgress(card.value, daubedSet.value);
+  return p.need === 1 ? p : null;
+});
 
 function covered(i: number): boolean {
   if (!card.value) return false;
@@ -271,6 +282,7 @@ watch(
       <div class="head">
         <span class="kicker">Party Bingo</span>
         <span v-if="fast" class="fast-tag" role="status">⚡ {{ fast.name }} {{ (fast.deltaMs / 1000).toFixed(2) }}s</span>
+        <span v-else-if="nearLine && !winPattern && !amWinner" class="near-tag" role="status">🔥 One away from a line</span>
         <span v-if="amWinner" class="badge"><Icon name="crown" :size="14" /> Bingo #{{ amWinner.place }}</span>
       </div>
 
@@ -315,6 +327,7 @@ watch(
 .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .kicker { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: var(--primary); }
 .fast-tag { font-size: 11px; font-weight: 800; color: var(--c4, #b8860b); background: color-mix(in srgb, var(--c4, #daa520) 18%, var(--surface)); border: var(--bd) solid var(--c4, #daa520); border-radius: 999px; padding: 3px 9px; }
+.near-tag { font-size: 11px; font-weight: 800; color: var(--c1, #d64545); background: color-mix(in srgb, var(--c1, #d64545) 14%, var(--surface)); border: var(--bd) solid var(--c1, #d64545); border-radius: 999px; padding: 3px 9px; }
 .badge { display: inline-flex; align-items: center; gap: 5px; font-weight: 800; font-size: 12px; color: var(--primary-ink); background: var(--primary); border-radius: 999px; padding: 4px 10px; }
 .col-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .col-h { text-align: center; font-weight: 900; font-size: 15px; letter-spacing: 0.05em; padding: 4px 0; border-radius: 8px; background: var(--surface-2); border: var(--bd) solid var(--line-soft); }

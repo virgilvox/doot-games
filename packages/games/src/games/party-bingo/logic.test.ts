@@ -22,6 +22,7 @@ import {
   hasPlus,
   hasTwoLines,
   isCovered,
+  lineProgress,
   lines,
   mediaFor,
   placePoints,
@@ -129,6 +130,44 @@ describe('hasBingo / completedLines', () => {
   it('does not false-positive on a scattered, non-aligned set', () => {
     // a (corner) + e (mid-right); no row/col/diagonal is completed by these alone.
     expect(hasBingo(card3, new Set(['a', 'e']))).toBe(false)
+  })
+})
+
+describe('lineProgress', () => {
+  const card3: BingoCard = {
+    size: 3,
+    free: true,
+    cells: ['a', 'b', 'c', 'd', '', 'e', 'f', 'g', 'h'],
+  }
+
+  it('reports need === 0 when a line is complete', () => {
+    const p = lineProgress(card3, new Set(['a', 'b', 'c']))
+    expect(p.need).toBe(0)
+    expect(p.best).toBe(3)
+    expect(p.line).toEqual([0, 1, 2])
+  })
+
+  it('counts the free center toward near-line progress', () => {
+    // Diagonal a (top-left), free (center), h (bottom-right): with a + h covered
+    // the diagonal is complete THROUGH the free center, so progress is 0 away.
+    const p = lineProgress(card3, new Set(['a', 'h']))
+    expect(p.need).toBe(0)
+    expect(p.best).toBe(3)
+  })
+
+  it('reports the most-covered line and how many cells are missing', () => {
+    // Top row has 2 of 3 (a, b); no line is complete yet.
+    const p = lineProgress(card3, new Set(['a', 'b']))
+    expect(p.need).toBe(1)
+    expect(p.best).toBe(2)
+  })
+
+  it('never treats a short-pool empty cell as covered progress', () => {
+    const c = buildCard('ROOM', 'p_a', ['a', 'b', 'c', 'd', 'e'], 5)
+    const p = lineProgress(c, new Set())
+    // Only the free center is covered, so the best line has exactly 1 covered cell.
+    expect(p.best).toBe(1)
+    expect(p.need).toBe(4)
   })
 })
 

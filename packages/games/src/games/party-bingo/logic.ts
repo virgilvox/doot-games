@@ -104,6 +104,29 @@ export function hasBingo(card: BingoCard, covered: ReadonlySet<string>): boolean
   return lines(card.size).some((line) => line.every((i) => isCovered(card, i, covered)))
 }
 
+// ── Near-line progress ───────────────────────────────────────────────────────
+
+/** How close the card is to a line: the most-covered line, how many of its cells
+ *  are covered, and how many more the player needs. `need === 0` means a line is
+ *  complete. Ties break toward the line with the most covered cells, then the
+ *  earliest line (stable, so the phone's "2 from line" hint doesn't flicker). */
+export function lineProgress(
+  card: BingoCard,
+  covered: ReadonlySet<string>,
+): { best: number; need: number; line: number[] } {
+  let best = -1
+  let bestLine: number[] = []
+  for (const line of lines(card.size)) {
+    let count = 0
+    for (const i of line) if (isCovered(card, i, covered)) count++
+    if (count > best) {
+      best = count
+      bestLine = line
+    }
+  }
+  return { best, need: card.size - best, line: bestLine }
+}
+
 // ── Win patterns ─────────────────────────────────────────────────────────────
 
 /** The four corner cell indices of a size x size card. */
