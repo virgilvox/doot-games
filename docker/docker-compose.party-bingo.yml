@@ -2,7 +2,7 @@
 # (packages/games/src/games/party-bingo/, registered in registry.ts +
 # catalog.ts), so this is the repo's standard build with one extra game.
 #
-#   git clone -b feat/party-bingo-player-polish https://github.com/TheJamLabs/doot-games
+#   git clone https://github.com/TheJamLabs/doot-games  # default branch main
 #   cd doot-games
 #   docker compose -f docker/docker-compose.party-bingo.yml up -d --build
 #
