@@ -2082,6 +2082,36 @@ prod via CI, no staging)._
 >   host VERIFIES every claim by re-deriving that pid's card from the seed and checking `hasBingo`
 >   against the called set, so a tampered phone can't win. Built-in packs: Meeting / Party / Road
 >   Trip (brand-free, short items, 28-30 each). Placement-scored leaderboard.
+> - **Party Bingo - 75-ball number bingo (2026-12-16, `games/party-bingo/`, branch
+>   `feat/party-bingo-docker`).** The number-mode idea rebuilt as its OWN custom-flow game
+>   (the words-mode `bingo` block stays untouched). Standard 75-ball US style: numbers 1-75 in
+>   B/I/N/G/O columns, canonical 5x5 card with a free center, seeded `buildCard` deal reused
+>   unmodified with numbers as the pool. **Manual daub only**: a cell is daubable iff its number
+>   is in the retained draws list; players tap their own cells (haptics + synthesized tap SFX,
+>   the tap being the gesture that unlocks phone audio) and publish `/x/daub/<pid>` with
+>   single-clock client deltas (`daubAt - drawAt`, skew-free) for fastest-daub stats. The host
+>   VERIFIES every daub (`verifyDaub`: card re-derivation + drawn-check, sub-50ms deltas clamped)
+>   and keeps a `Map<pid, Set<number>>` daub store rebuilt from retained `/x/daub/*` keys on host
+>   reload. Claims verify against the host-verified daub set across selectable win patterns:
+>   Line / Corners / Full house / Two lines / Plus (X) (`completedPattern`, default line + full
+>   house; `verifyPatternClaim` re-derives the claimant's card). Draws are a two-step reveal:
+>   `{phase:'rolling', seq}` ephemeral (drives the `NumberTumbler` slot-machine + synthesized
+>   drumroll) then `{phase:'called', draws, last, seq}` retained (~300 B at 75 numbers, far under
+>   the 64 KB frame cap). Optional auto-draw timer (2.5/5/10s, pausable; a tap during the roll
+>   reveals immediately). `/x/fast` (retained, throttled <=1/s) carries each new per-number
+>   fastest-daub record for the stage + phone stings. All SFX are synthesized Web Audio
+>   (`party-bingo/audio.ts`, gesture-lazy, SSR-guarded, zero assets), with per-number British
+>   bingo calls (`nicknames.ts`: "two little ducks", "doctor's orders", ...) shown on the stage
+>   and iconic cues (`sfx-map.ts`: quack for 2/22/25/27, knock for 4/21/54, cough for 9, beep
+>   for 53, drum for 71, ...). A `MediaSlot` manifest ({number, sfx?, videoUrl?, musicUrl?})
+>   ships in `/x/setup`, host-editable in the lobby (one `number=url` per line): sfx URLs
+>   override synthesis, videoUrl plays a muted clip on the host stage, musicUrl plays a bed
+>   stopped by the next draw (`stopMusic`). Cross-round party champion stat (bingos + fastest
+>   daubs) persists across "Play again" within the tab. Channels: `/x/setup` (mode, winPatterns,
+>   autoDraw, media), `/x/draws`, `/x/daub/<pid>`, `/x/fast`, `/x/claim/<pid>`, `/x/result`.
+>   Turnkey deploy: `docker/docker-compose.party-bingo.yml` (clone -> `docker compose up
+>   --build` -> http://localhost:3000, host at `/host/party-bingo`, phones at `/play/party-bingo`).
+>   Tests: `party-bingo/logic.test` (57 total with nicknames) + full suite green.
 > - **Call It** (`games/call-it/`, block `blocks/callit/`): host-resolved live predictions, the
 >   perfect second screen for a bar with a game already on the TV. The host poses a call (prompt +
 >   2-4 options, with ready-made option sets + example prompts), the room locks a pick (`/x/pick`),
