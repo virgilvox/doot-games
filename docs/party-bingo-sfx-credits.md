@@ -69,20 +69,47 @@ often to justify a file): `daubTap`, `columnTone`, and the nickname kinds `cough
 `drum` (71), `buzz` (13), `fanfare-tiny` (50). The synthesized cues in `audio.ts` are the
 automatic fallback for every cue if a clip fails to load or decode.
 
-## Clue pictures — Unsplash
+## Clue pictures — Wikimedia Commons
 
-Source: <https://unsplash.com/>. Images are served from `apps/web/public/party-bingo/`.
+Source: <https://commons.wikimedia.org/> (the Wikimedia Commons media archive). Images are
+served from `apps/web/public/party-bingo/` as `<number>.jpg`.
 
-### Licence — the Unsplash Licence
+### Licence — free licences
 
-Unsplash images are free to use under the [Unsplash Licence](https://unsplash.com/license):
-commercial and non-commercial use, no permission required, attribution **not** required
-(appreciated). You may not: resell the images unaltered, or compile them from Unsplash to
-replicate a similar service, or use them in ways that imply endorsement by a person/brand shown.
+Every clue photograph is free-licensed on Wikimedia Commons (CC0 / Public domain / CC BY /
+CC BY-SA). CC BY-SA images require attribution and share-alike for derivatives; the images
+here are served unmodified at a reduced size, and per-image credits (title, author, licence)
+are recorded in `apps/web/public/party-bingo/MEDIA-MANIFEST.json`.
 
-Per-image credits (search term → photographer) are recorded in
-`scripts/gen-bingo-clues.mjs` / the manifest below.
-
-> NOTE: the generated PNG clue pictures that shipped previously are kept as a fallback; the
-> Unsplash photos replace them where a stronger match exists. See `clues.ts` for the live
+> NOTE: Unsplash was the intended source but is not reachable programmatically from this
+> environment (its API and site are gated behind an anti-bot challenge). Wikimedia Commons is
+> a freely-accessible archive with clear per-image licensing, so it is used instead. The
+> generated FLUX sticker PNGs that shipped previously are kept as an in-game fallback
+> (`MediaSlot.fallback`), with an emoji glyph as the last resort. See `clues.ts` for the live
 > mapping.
+
+### Per-image credits
+
+| # | File | Wikimedia title | Author | Licence |
+|---|------|-----------------|--------|---------|
+| 2 | `2.jpg` | Yellow rubber duck in Rishon Lezion | Chenspec | CC BY-SA 4.0 |
+| 3 | `3.jpg` | A cup of black liquor tea | Billjones94 | CC BY-SA 4.0 |
+| 4 | `4.jpg` | Door knocker Puerta del Perdon Seville | Jebulon | CC0 |
+| 5 | `5.jpg` | High five greeting | Chakazat | CC BY-SA 4.0 |
+| 7 | `7.jpg` | Four leaved clover | Kaybeesquared | CC BY-SA 4.0 |
+| 8 | `8.jpg` | Children building snowman | Constance Haslewood | Public domain |
+| 9 | `9.jpg` | Generic medicine pills | Subhrajyoti07 | CC BY-SA 4.0 |
+| 13 | `13.jpg` | Cat November 2010-1a | Alvesgaspar | CC BY-SA 3.0 |
+| 17 | `17.jpg` | Disco Ball (Billings First Congregational) | Chevsapher | CC0 |
+| 22 | `22.jpg` | A Duck pond and ducks in Howrah | Billjones94 | CC BY-SA 4.0 |
+| 25 | `25.jpg` | Mallard Duck | Mildeep | CC BY-SA 4.0 |
+| 27 | `27.jpg` | Aix galericulata (Mandarin duck) | Michael Gäbler | CC BY 3.0 |
+| 39 | `39.jpg` | Diminish and Ascend "Staircase to heaven" | Vishal Makwana | CC BY 2.0 |
+| 42 | `42.jpg` | Honey Bear Honey Bottle | John M | CC BY-SA 2.0 |
+| 50 | `50.jpg` | Changlimithang Archery Ground | Bernard Gagnon | CC BY-SA 4.0 |
+| 53 | `53.jpg` | 1957 Volkswagen Beetle | Palauenc05 | CC BY-SA 4.0 |
+| 66 | `66.jpg` | Black stiletto high heel shoes | Danÿa | CC BY 4.0 |
+| 67 | `67.jpg` | Spiral staircase in the Vatican Museums | Wilfredo Rodríguez | CC0 |
+| 71 | `71.jpg` | A drum kit made by Mapex Drums | Mostafameraji | CC BY 4.0 |
+| 85 | `85.jpg` | Wye Student Union Disco Rope Lights | Ed1964 | CC BY-SA 4.0 |
+| 90 | `90.jpg` | Shop front West Green Road Haringey London | Acabashi | CC BY-SA 4.0 |

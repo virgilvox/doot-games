@@ -7,7 +7,9 @@ describe('clues manifest', () => {
     expect(DEFAULT_CLUES.length).toBeGreaterThan(0)
     for (const slot of DEFAULT_CLUES) {
       expect(NUMBER_POOL).toContain(slot.number) // every clue is a real 1-90 number
-      expect(slot.image).toMatch(/^\/party-bingo\/\d+\.png$/)
+      // primary is a served photo (jpg) with the generated PNG as fallback
+      expect(slot.image).toMatch(/^\/party-bingo\/\d+\.jpg$/)
+      expect(slot.fallback).toMatch(/^\/party-bingo\/\d+\.png$/)
     }
     // numbers are unique
     expect(new Set(DEFAULT_CLUES.map((s) => s.number)).size).toBe(DEFAULT_CLUES.length)

@@ -1,145 +1,266 @@
 {
-  "version": "2.0",
-  "generated": "2026-12-16",
-  "scope": {
-    "policy": "User scope (2026-12-16): pictures only — no movie or song references anywhere. Roughly 1 in 4 numbers gets a clue; the rest are STRAIGHT numbers with no media. The game treats any number absent from this manifest as a straight number: plain number reveal + standard synthesized SFX.",
-    "clue_numbers": [2, 3, 4, 5, 7, 8, 9, 13, 17, 22, 25, 27, 39, 42, 50, 53, 66, 67, 71, 85, 90],
-    "straight_numbers": "all other numbers 1-90 (69 numbers) — no manifest entry, plain reveal, standard SFX",
-    "rationale": "Selection = the strongest headline clues from .agents/clues.md §2 (top-10 most fun) plus the picture-led numbers whose nickname call IS an image the picture carries (ducks 22/25/27, tea 3, knock 4, high-five 5, lucky 7, snowman 8, pill 9, unlucky 13, disco queen 17, staircase 39, honey bear 42, bullseye 50, cute car 53, heels 66, cloud staircase 67, drum 71, disco dancer 85, shop 90). 21 clue numbers ≈ 1 in 4.3 — keeps the game moving.",
-    "content_policy": "UK ages 20-60, nothing contentious (clues.md §0). Trademark flags respected: 42 is a generic honey bear (not Disney's Pooh), 53 is a generic cute beetle car (not Disney's Herbie). No contentious imagery anywhere.",
-    "style": "FLUX 3 Klein via ComfyUI (http://comfyui:8188): flat 2D sticker illustration, pastel solid background, thick dark outline, 1024x1024, high contrast, phone-readable. Seeds pinned in gen_pictures.py for reproducibility.",
-    "icon_fallback": "If any PNG is ever swapped out or renders weak, Twemoji (CC-BY 4.0, https://github.com/twitter/twemoji) codes per number are in the 'emoji_fallback' field below. Attribution required if shipped: 'Icons: Twemoji (CC-BY 4.0)'."
-  },
-  "media_slots": [
-    {
-      "number": "2",
-      "picture": ".agents/media/pictures/2.png",
-      "note": "One little duck — single friendly golden duck waving a wing; pairs with the existing quack SFX",
-      "emoji_fallback": "🦆"
-    },
-    {
-      "number": "3",
-      "picture": ".agents/media/pictures/3.png",
-      "note": "Cup of tea — steaming white teacup on a saucer, very British; pairs with the existing tea SFX",
-      "emoji_fallback": "☕"
-    },
-    {
-      "number": "4",
-      "picture": ".agents/media/pictures/4.png",
-      "note": "Knock at the door — friendly fist knocking on a wooden door; pairs with the existing knock SFX",
-      "emoji_fallback": "🚪"
-    },
-    {
-      "number": "5",
-      "picture": ".agents/media/pictures/5.png",
-      "note": "Man alive — two hands high-fiving with spark lines",
-      "emoji_fallback": "✋"
-    },
-    {
-      "number": "7",
-      "picture": ".agents/media/pictures/7.png",
-      "note": "Lucky — four-leaf clover with a golden number-7 charm",
-      "emoji_fallback": "🍀"
-    },
-    {
-      "number": "8",
-      "picture": ".agents/media/pictures/8.png",
-      "note": "Snowman — jolly snowman with top hat and red scarf (two snowballs = figure 8)",
-      "emoji_fallback": "⛄"
-    },
-    {
-      "number": "9",
-      "picture": ".agents/media/pictures/9.png",
-      "note": "Doctor's orders — friendly orange pill bottle with a big 9 on the label; pairs with the existing cough SFX",
-      "emoji_fallback": "💊"
-    },
-    {
-      "number": "13",
-      "picture": ".agents/media/pictures/13.png",
-      "note": "Unlucky for some — cute black cat beside a small wooden ladder, endearing not scary; pairs with the existing buzz SFX",
-      "emoji_fallback": "🐈‍⬛"
-    },
-    {
-      "number": "17",
-      "picture": ".agents/media/pictures/17.png",
-      "note": "Dancing Queen — crowned disco queen with arm raised under a disco ball, retro 70s",
-      "emoji_fallback": "💃"
-    },
-    {
-      "number": "22",
-      "picture": ".agents/media/pictures/22.png",
-      "note": "Two little ducks — four identical golden ducks marching in a row; pairs with the existing double-quack SFX",
-      "emoji_fallback": "🦆🦆🦆🦆"
-    },
-    {
-      "number": "25",
-      "picture": ".agents/media/pictures/25.png",
-      "note": "Duck and dive — golden duck mid-comical somersault dodge with a dust cloud",
-      "emoji_fallback": "🦆💨"
-    },
-    {
-      "number": "27",
-      "picture": ".agents/media/pictures/27.png",
-      "note": "Duck and a crutch — golden duck with a wing in a sling holding a crutch, smiling bravely; absurd and funny; pairs with the existing chime SFX",
-      "emoji_fallback": "🦆🩼"
-    },
-    {
-      "number": "39",
-      "picture": ".agents/media/pictures/39.png",
-      "note": "All the steps — whimsical spiral staircase winding up into a cloud",
-      "emoji_fallback": "🪜"
-    },
-    {
-      "number": "42",
-      "picture": ".agents/media/pictures/42.png",
-      "note": "Honey bear — cheerful generic chubby bear hugging a honey pot (generic art per trademark policy, NOT any known character)",
-      "emoji_fallback": "🐻🍯"
-    },
-    {
-      "number": "50",
-      "picture": ".agents/media/pictures/50.png",
-      "note": "It's a bullseye! — target with a large 50 in the centre and an arrow dead in the bullseye; pairs with the existing fanfare SFX",
-      "emoji_fallback": "🎯"
-    },
-    {
-      "number": "53",
-      "picture": ".agents/media/pictures/53.png",
-      "note": "Here comes Herbie! — cute friendly red beetle-shaped car with big eyes (generic art per trademark policy, NOT Disney's Herbie); pairs with the existing beep SFX",
-      "emoji_fallback": "🚗"
-    },
-    {
-      "number": "66",
-      "picture": ".agents/media/pictures/66.png",
-      "note": "Clickety click — pair of red high heels mid-click with motion sparkles; pairs with the existing click SFX",
-      "emoji_fallback": "👠"
-    },
-    {
-      "number": "67",
-      "picture": ".agents/media/pictures/67.png",
-      "note": "Stairway to heaven — golden staircase rising through clouds toward a soft glow; pairs with the existing chime SFX",
-      "emoji_fallback": "☁️🪜"
-    },
-    {
-      "number": "71",
-      "picture": ".agents/media/pictures/71.png",
-      "note": "Bang on the drum — snare drum with drumsticks raised mid-strike and music notes; pairs with the existing drum SFX",
-      "emoji_fallback": "🥁"
-    },
-    {
-      "number": "85",
-      "picture": ".agents/media/pictures/85.png",
-      "note": "Staying alive — disco dancer silhouette with finger pointing up, platform boots, disco ball behind",
-      "emoji_fallback": "🕺"
-    },
-    {
-      "number": "90",
-      "picture": ".agents/media/pictures/90.png",
-      "note": "Top of the shop — cheerful corner shop front with bunting and a hanging bingo ball; the game-end/full-house moment, wire to ConfettiBurst",
-      "emoji_fallback": "🏪🎉"
-    }
+ "version": "3.0",
+ "generated": "2026-12-16",
+ "scope": {
+  "policy": "Pictures-only. ~1 in 4 numbers is a clue number showing a real photograph (Wikimedia Commons, free licence) on its reveal; the rest are STRAIGHT. The generated FLUX sticker PNG is kept as an in-game fallback (MediaSlot.fallback), and an emoji glyph as the last resort.",
+  "clue_numbers": [
+   2,
+   3,
+   4,
+   5,
+   7,
+   8,
+   9,
+   13,
+   17,
+   22,
+   25,
+   27,
+   39,
+   42,
+   50,
+   53,
+   66,
+   67,
+   71,
+   85,
+   90
   ],
-  "straight_number_default": {
-    "picture": null,
-    "note": "Plain number reveal + standard synthesized SFX (repo sfx-map.ts). No media entry."
+  "image_source": "Wikimedia Commons (https://commons.wikimedia.org) - free licences (CC0 / Public domain / CC BY / CC BY-SA). See docs/party-bingo-sfx-credits.md.",
+  "fallback": "apps/web/public/party-bingo/<number>.png (generated FLUX sticker) via MediaSlot.fallback"
+ },
+ "media_slots": [
+  {
+   "number": "2",
+   "image": "/party-bingo/2.jpg",
+   "fallback": "/party-bingo/2.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Yellow rubber duck in Rishon Lezion, August 2024 02.jpg",
+   "license": "CC BY-SA 4.0",
+   "artist": "Chenspec",
+   "search_term": "rubber duck toy",
+   "emoji_fallback": "🦆"
+  },
+  {
+   "number": "3",
+   "image": "/party-bingo/3.jpg",
+   "fallback": "/party-bingo/3.png",
+   "source": "Wikimedia Commons",
+   "title": "File:A cup of black liquor tea at a household in West Bengal.jpg",
+   "license": "CC BY-SA 4.0",
+   "artist": "Billjones94",
+   "search_term": "cup of black tea",
+   "emoji_fallback": "☕"
+  },
+  {
+   "number": "4",
+   "image": "/party-bingo/4.jpg",
+   "fallback": "/party-bingo/4.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Door knocker Puerta del Perdon Seville Spain.jpg",
+   "license": "CC0",
+   "artist": "Jebulon",
+   "search_term": "door knocker Seville",
+   "emoji_fallback": "🚪"
+  },
+  {
+   "number": "5",
+   "image": "/party-bingo/5.jpg",
+   "fallback": "/party-bingo/5.png",
+   "source": "Wikimedia Commons",
+   "title": "File:High five greeting.jpg",
+   "license": "CC BY-SA 4.0",
+   "artist": "Chakazat",
+   "search_term": "high five greeting",
+   "emoji_fallback": "✋"
+  },
+  {
+   "number": "7",
+   "image": "/party-bingo/7.jpg",
+   "fallback": "/party-bingo/7.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Four leaved clover.jpg",
+   "license": "CC BY-SA 4.0",
+   "artist": "Kaybeesquared",
+   "search_term": "four leaved clover",
+   "emoji_fallback": "🍀"
+  },
+  {
+   "number": "8",
+   "image": "/party-bingo/8.jpg",
+   "fallback": "/party-bingo/8.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Children building snowman - A Merry Go-Round (1888) - Constance Haslewood.png",
+   "license": "Public domain",
+   "artist": "Constance Haslewood",
+   "search_term": "snowman building",
+   "emoji_fallback": "⛄"
+  },
+  {
+   "number": "9",
+   "image": "/party-bingo/9.jpg",
+   "fallback": "/party-bingo/9.png",
+   "source": "Wikimedia Commons",
+   "title": "File:A collection of generic medicine pills on a white background.jpg",
+   "license": "CC BY-SA 4.0",
+   "artist": "Subhrajyoti07",
+   "search_term": "medicine pill white",
+   "emoji_fallback": "💊"
+  },
+  {
+   "number": "13",
+   "image": "/party-bingo/13.jpg",
+   "fallback": "/party-bingo/13.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Cat November 2010-1a.jpg",
+   "license": "CC BY-SA 3.0",
+   "artist": "Alvesgaspar",
+   "search_term": "black cat",
+   "emoji_fallback": "🐈‍⬛"
+  },
+  {
+   "number": "17",
+   "image": "/party-bingo/17.jpg",
+   "fallback": "/party-bingo/17.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Billings First Congregational UCC, Disco Ball on Altar, 2024.jpg",
+   "license": "CC0",
+   "artist": "Chevsapher",
+   "search_term": "disco ball",
+   "emoji_fallback": "💃"
+  },
+  {
+   "number": "22",
+   "image": "/party-bingo/22.jpg",
+   "fallback": "/party-bingo/22.png",
+   "source": "Wikimedia Commons",
+   "title": "File:A Duck pond and ducks in Howrah, West Bengal, India.jpg",
+   "license": "CC BY-SA 4.0",
+   "artist": "Billjones94",
+   "search_term": "ducks pond",
+   "emoji_fallback": "🦆🦆🦆🦆"
+  },
+  {
+   "number": "25",
+   "image": "/party-bingo/25.jpg",
+   "fallback": "/party-bingo/25.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Mallard Duck.jpg",
+   "license": "CC BY-SA 4.0",
+   "artist": "Mildeep",
+   "search_term": "mallard duck pair",
+   "emoji_fallback": "🦆💨"
+  },
+  {
+   "number": "27",
+   "image": "/party-bingo/27.jpg",
+   "fallback": "/party-bingo/27.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Aix galericulata (Linnaeus 1758).jpg",
+   "license": "CC BY 3.0",
+   "artist": "Michael Gäbler",
+   "search_term": "mandarin duck",
+   "emoji_fallback": "🦆🩼"
+  },
+  {
+   "number": "39",
+   "image": "/party-bingo/39.jpg",
+   "fallback": "/party-bingo/39.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Diminish and Ascend \"Staircase to heaven\" - Christchurch Botanic Gardens.jpg",
+   "license": "CC BY 2.0",
+   "artist": "Vishal Makwana",
+   "search_term": "staircase to heaven",
+   "emoji_fallback": "🪜"
+  },
+  {
+   "number": "42",
+   "image": "/party-bingo/42.jpg",
+   "fallback": "/party-bingo/42.png",
+   "source": "Wikimedia Commons",
+   "title": "File:'Honey Bear Honey Bottle' - geograph.org.uk - 5460016.jpg",
+   "license": "CC BY-SA 2.0",
+   "artist": "John M ",
+   "search_term": "honey bear bottle",
+   "emoji_fallback": "🐻🍯"
+  },
+  {
+   "number": "50",
+   "image": "/party-bingo/50.jpg",
+   "fallback": "/party-bingo/50.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Changlimithang Archery Ground, Thimphu 07.jpg",
+   "license": "CC BY-SA 4.0",
+   "artist": "Bernard Gagnon",
+   "search_term": "archery target",
+   "emoji_fallback": "🎯"
+  },
+  {
+   "number": "53",
+   "image": "/party-bingo/53.jpg",
+   "fallback": "/party-bingo/53.png",
+   "source": "Wikimedia Commons",
+   "title": "File:1957 Volkswagen Beetle, export model, in front of Porta Nigra in Trier 2023-05-01.jpg",
+   "license": "CC BY-SA 4.0",
+   "artist": "Palauenc05",
+   "search_term": "volkswagen beetle 1957",
+   "emoji_fallback": "🚗"
+  },
+  {
+   "number": "66",
+   "image": "/party-bingo/66.jpg",
+   "fallback": "/party-bingo/66.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Black stiletto high heel shoes.jpg",
+   "license": "CC BY 4.0",
+   "artist": "Danÿa",
+   "search_term": "stiletto high heel",
+   "emoji_fallback": "👠"
+  },
+  {
+   "number": "67",
+   "image": "/party-bingo/67.jpg",
+   "fallback": "/party-bingo/67.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Spiral staircase in the Vatican Museums from bottom 02.jpg",
+   "license": "CC0",
+   "artist": "Wilfredo Rodríguez (Wilfredor)",
+   "search_term": "spiral staircase Vatican",
+   "emoji_fallback": "☁️🪜"
+  },
+  {
+   "number": "71",
+   "image": "/party-bingo/71.jpg",
+   "fallback": "/party-bingo/71.png",
+   "source": "Wikimedia Commons",
+   "title": "File:A drum kit made by Mapex Drums - Cacon Photos- Copyleft - Creative Commons 11.jpg",
+   "license": "CC BY 4.0",
+   "artist": "Mostafameraji",
+   "search_term": "drum kit Mapex",
+   "emoji_fallback": "🥁"
+  },
+  {
+   "number": "85",
+   "image": "/party-bingo/85.jpg",
+   "fallback": "/party-bingo/85.png",
+   "source": "Wikimedia Commons",
+   "title": "File:2378 - WYE STUDENT UNION DISCO ROPELIGHTS LIGHTS EFFECT PROJECTORS STUDENTS DANCING.jpg",
+   "license": "CC BY-SA 4.0",
+   "artist": "Ed1964",
+   "search_term": "disco lights dancer",
+   "emoji_fallback": "🕺"
+  },
+  {
+   "number": "90",
+   "image": "/party-bingo/90.jpg",
+   "fallback": "/party-bingo/90.png",
+   "source": "Wikimedia Commons",
+   "title": "File:Shop front West Green Road Haringey London N15.jpg",
+   "license": "CC BY-SA 4.0",
+   "artist": "Acabashi",
+   "search_term": "shop front London",
+   "emoji_fallback": "🏪🎉"
   }
+ ],
+ "straight_number_default": "all other numbers 1-90 - no manifest entry, plain reveal, standard SFX"
 }

@@ -22,7 +22,7 @@
 import { injectDootRoom } from "@doot-games/engine/vue";
 import type { GamePlugin } from "@doot-games/sdk";
 import { Icon } from "@doot-games/ui";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
 import BingoBall from "./BingoBall.vue";
 import GameResults from "./GameResults.vue";
 import { createPartyBingoAudio } from "./audio";
@@ -192,6 +192,17 @@ const lastClue = computed(() =>
 );
 /** Set when the clue picture fails to load; we then show the emoji fallback. */
 const clueFailed = ref(false);
+/** The picture URL actually shown: primary, or the fallback once the primary errors. */
+const clueSrc = ref<string | null>(null);
+/** Image @error: try the fallback picture once, else give up and show the emoji. */
+function onClueError() {
+  const fb = lastClue.value?.fallback;
+  if (fb && clueSrc.value !== fb) {
+    clueSrc.value = fb;
+    return;
+  }
+  clueFailed.value = true;
+}
 /** Emoji fallback for the current clue number (Twemoji-style glyph). */
 const clueEmoji = computed(() => (lastDraw.value ? (CLUE_EMOJI[lastDraw.value] ?? "") : ""));
 /** The most recent calls, newest first, for the "recent" strip (max 6). */
@@ -349,6 +360,11 @@ watch(
 // A new call resets the clue-picture error flag so the next clue retries its image.
 watch(lastDraw, () => {
   clueFailed.value = false;
+  clueSrc.value = lastClue.value?.image ?? null;
+});
+// Initial mount / setup load: seed the clue picture for whatever is already showing.
+watchEffect(() => {
+  if (clueSrc.value === null && lastClue.value) clueSrc.value = lastClue.value.image;
 });
 
 // Hold the screen awake while a game is actually running; release otherwise
@@ -428,12 +444,12 @@ watch(
           <div class="hero-ball-row">
             <BingoBall :number="lastDraw" size="md" class="hero-ball" />
             <img
-              v-if="lastClue && !clueFailed"
+              v-if="lastClue && clueSrc && !clueFailed"
               class="hero-clue"
-              :src="lastClue.image"
+              :src="clueSrc"
               :alt="`Clue for ${lastDraw}`"
               loading="lazy"
-              @error="clueFailed = true"
+              @error="onClueError"
             />
             <span
               v-else-if="lastClue && clueFailed && clueEmoji"

@@ -459,8 +459,14 @@ export function bingoLeaderboard(
 export interface MediaSlot {
   /** '1'..'90' */
   number: string
-  /** URL/path of the generated clue picture for this number. */
+  /** URL/path of the clue picture for this number (primary). */
   image: string
+  /**
+   * Optional fallback picture URL used if `image` fails to load (e.g. the
+   * generated PNG kept alongside the photo). Absent => no fallback beyond the
+   * emoji glyph.
+   */
+  fallback?: string
 }
 
 /** Look up a number's media slot (absent entry => a straight number, no picture). */

@@ -94,8 +94,19 @@ const mediaError = ref("");
 const setupMedia = ref<MediaSlot[]>([]);
 /** The clue picture for the number now showing (host stage), if it's a clue number. */
 const stageClue = ref<string | null>(null);
+/** Optional fallback picture (e.g. the generated PNG) tried if the primary fails. */
+const stageClueFallback = ref<string | null>(null);
 /** Set when the clue picture fails to load; we then show the emoji fallback. */
 const stageClueFailed = ref(false);
+/** Image @error: try the fallback picture once, else give up and show the emoji. */
+function onStageClueError() {
+  if (stageClueFallback.value && stageClue.value !== stageClueFallback.value) {
+    stageClue.value = stageClueFallback.value;
+    stageClueFallback.value = null;
+    return;
+  }
+  stageClueFailed.value = true;
+}
 function parseMedia(text: string): MediaSlot[] {
   const slots: MediaSlot[] = [];
   const bad: string[] = [];
@@ -265,6 +276,7 @@ function revealNext() {
     if (cue) audio.sfx.nicknameCue(cue);
     const slot = mediaFor(setupMedia.value, n);
     stageClue.value = slot?.image ?? null;
+    stageClueFallback.value = slot?.fallback ?? null;
     stageClueFailed.value = false;
   }
   scheduleAuto();
@@ -636,7 +648,7 @@ onBeforeUnmount(() => {
           class="stage-clue"
           :src="stageClue"
           :alt="`Clue for ${lastDraw}`"
-          @error="stageClueFailed = true"
+          @error="onStageClueError"
         />
         <div v-else-if="stageClue && stageClueFailed && stageClueEmoji" class="stage-clue stage-clue-emoji" role="img" :aria-label="`Clue for ${lastDraw}`">
           {{ stageClueEmoji }}
