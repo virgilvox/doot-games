@@ -22,11 +22,33 @@ const publicGames = computed(() => pub.value?.games ?? [])
 const typeName = (id: string) => gameCatalog.find((c) => c.id === id)?.name ?? id
 
 // ---- filters -------------------------------------------------------------
+const rangeOpen = ref(false)
+const rangeButton = ref<HTMLButtonElement>()
+const customSize = ref(false)
 const ninePlus = ref(false)
 const low = ref<number | ''>('')
 const high = ref<number | ''>('')
 const error = computed(() => rangeError(low.value, high.value))
+const rangeLabel = computed(() => {
+  if (!customSize.value || error.value) return 'Range'
+  if (low.value && high.value && low.value !== high.value) return `${low.value}–${high.value}`
+  return String(low.value || high.value || 'Range')
+})
+function toggleRange() {
+  if (rangeOpen.value) closeRange()
+  else rangeOpen.value = true
+}
+function closeRange() {
+  rangeOpen.value = false
+  rangeButton.value?.focus()
+}
+function editRange() {
+  ninePlus.value = false
+  customSize.value = low.value !== '' || high.value !== ''
+}
 function selectSize(size: number | '') {
+  customSize.value = false
+  rangeOpen.value = false
   ninePlus.value = size === 9
   low.value = size
   high.value = ninePlus.value ? '' : size
@@ -71,6 +93,7 @@ const community = computed(() =>
     .filter((g) => textMatch(g.title, g.pluginId)),
 )
 
+const resultCount = computed(() => doot.value.length + community.value.length)
 const featured = computed(() => doot.value.find((game) => game.id === 'retro-arcade'))
 </script>
 
@@ -86,6 +109,7 @@ const featured = computed(() => doot.value.find((game) => game.id === 'retro-arc
           <div class="search">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
             <input v-model="search" type="search" placeholder="Search games or topics" aria-label="Search games" />
+            <span class="result-count" role="status">{{ resultCount }} {{ resultCount === 1 ? 'game' : 'games' }}</span>
           </div>
           <div class="chips">
             <div class="chip-row">
@@ -102,23 +126,70 @@ const featured = computed(() => doot.value.find((game) => game.id === 'retro-arc
                 <button v-for="t in themeList" :key="t.id" class="chip" :class="{ on: themeFilter === t.id }" :aria-pressed="themeFilter === t.id" @click="themeFilter = t.id">{{ t.name }}</button>
               </div>
             </div>
-            <div class="chip-row">
+            <div class="chip-row player-presets" role="group" aria-labelledby="filter-players-lbl">
               <span id="filter-players-lbl" class="filter-lbl">Players</span>
-              <div class="chip-scroll" role="group" aria-labelledby="filter-players-lbl">
+              <div class="chip-scroll">
                 <button class="chip" :aria-pressed="low === '' && high === ''" @click="selectSize('')">All</button>
-                <button v-for="n in 9" :key="n" class="chip" :aria-pressed="ninePlus ? n === 9 : low === n && high === n" @click="selectSize(n)">
+                <button v-for="n in 9" :key="n" class="chip" :aria-pressed="!customSize && (ninePlus ? n === 9 : low === n && high === n)" @click="selectSize(n)">
                   {{ n === 9 ? '9+' : n }}
                 </button>
               </div>
+              <button
+                ref="rangeButton"
+                class="chip range-toggle"
+                :class="{ on: customSize }"
+                :aria-expanded="rangeOpen"
+                aria-controls="player-range"
+                :aria-describedby="error ? 'range-error' : undefined"
+                :aria-label="rangeLabel === 'Range' ? 'Range' : 'Player range ' + rangeLabel"
+                @click="toggleRange"
+                @keydown.esc="closeRange"
+              >
+                {{ rangeLabel }}
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                  <path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" />
+                </svg>
+              </button>
             </div>
-            <div class="range" role="group" aria-label="Group size range" aria-describedby="range-help">
-              <label>Min <input v-model.number="low" type="number" min="1" @input="ninePlus = false" :aria-invalid="!!error" /></label>
-              <label>Max <input v-model.number="high" type="number" min="1" @input="ninePlus = false" :aria-invalid="!!error" /></label>
-              <button class="chip" @click="selectSize('')">Clear</button>
-              <span id="range-help">{{ ninePlus ? 'Supports groups of 9 or more. Enter your exact count to check the limit.' : 'Games must fit every group size in the range. Enter one size for an exact match.' }}</span>
+            <div
+              v-show="rangeOpen"
+              id="player-range"
+              role="group"
+              aria-label="Group size range"
+              :aria-describedby="error ? 'range-error' : 'range-help'"
+              @keydown.esc="closeRange"
+            >
+              <div class="range-fields">
+                <label>
+                  Min
+                  <input
+                    v-model.number="low"
+                    type="number"
+                    min="1"
+                    inputmode="numeric"
+                    :aria-invalid="!!error"
+                    :aria-describedby="error ? 'range-error' : 'range-help'"
+                    @input="editRange"
+                  />
+                </label>
+                <span aria-hidden="true">–</span>
+                <label>
+                  Max
+                  <input
+                    v-model.number="high"
+                    type="number"
+                    min="1"
+                    inputmode="numeric"
+                    :aria-invalid="!!error"
+                    :aria-describedby="error ? 'range-error' : 'range-help'"
+                    @input="editRange"
+                  />
+                </label>
+                <button class="clear-range" aria-label="Clear player range" @click="selectSize(''); closeRange()">Clear</button>
+              </div>
+              <span v-if="!error" id="range-help">{{ ninePlus ? 'Games that support 9 or more players.' : 'Enter one size or a range the game must support.' }}</span>
             </div>
-            <p v-if="error" role="alert">{{ error }}</p>
-            <p v-else role="status">{{ doot.length + community.length }} {{ doot.length + community.length === 1 ? 'game' : 'games' }} found</p>
+            <span v-if="error" id="range-error" role="alert">{{ error }} <template v-if="!rangeOpen">Open Range to edit or select All to reset.</template></span>
           </div>
         </div>
 
@@ -211,6 +282,7 @@ const featured = computed(() => doot.value.find((game) => game.id === 'retro-arc
   font-size: 16px;
   font-weight: 600;
   width: 100%;
+  min-width: 0;
   color: var(--ink);
   font-family: inherit;
 }
@@ -268,6 +340,9 @@ const featured = computed(() => doot.value.find((game) => game.id === 'retro-arc
   text-transform: uppercase;
   color: var(--mute);
 }
+#filter-players-lbl {
+  color: var(--ink-soft);
+}
 .chip {
   flex: none;
   scroll-snap-align: start;
@@ -282,27 +357,96 @@ const featured = computed(() => doot.value.find((game) => game.id === 'retro-arc
   transition: all 0.12s;
   font-family: inherit;
 }
+.player-presets button:focus-visible,
+#player-range :is(button, input):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+.player-presets .chip[aria-pressed="true"], .range-toggle.on {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .player-presets .chip { transition: none; }
+}
+@media (forced-colors: active) {
+  .player-presets .chip[aria-pressed="true"], .range-toggle.on { border-color: Highlight; }
+}
 .chip:hover {
   border-color: var(--line);
   color: var(--ink);
 }
-.range {
+.result-count {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 700;
+}
+.range-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 40%;
+  overflow-wrap: anywhere;
+}
+.range-toggle[aria-expanded="true"] {
+  border-color: var(--ink);
+}
+.range-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+#player-range {
   display: flex;
   align-items: center;
-  gap: 12px;
   flex-wrap: wrap;
-  font-size: 14px;
+  gap: 8px 16px;
+  margin-left: 78px;
+  font-size: 13px;
+  color: var(--ink-soft);
 }
-.range input {
-  width: 5rem;
-  padding: 7px;
-  font: inherit;
-  color: var(--ink);
+.range-fields,
+.range-fields label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.range-fields {
   background: var(--surface);
-  border: var(--bd) solid var(--line);
-  border-radius: 10px;
+  border: var(--bd) solid var(--line-soft);
+  border-radius: 24px;
+  padding: 4px 14px;
+  flex-wrap: wrap;
 }
-.chip[aria-pressed="true"],
+.range-fields input {
+  width: 3.5rem;
+  padding: 5px;
+  font-size: 16px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--ink-soft);
+  border-radius: 12px;
+  text-align: center;
+  appearance: textfield;
+}
+.range-fields input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.clear-range {
+  color: var(--ink);
+  font: inherit;
+  background: none;
+  border: none;
+  padding: 7px 0 7px 4px;
+  cursor: pointer;
+}
+@media (max-width: 520px) {
+  #player-range { margin-left: 0; }
+  .range-fields { gap: 8px; padding-inline: 10px; }
+  .range-fields label { gap: 6px; }
+  .range-fields input { width: 3rem; }
+}
+.player-presets .chip[aria-pressed="true"],
 .chip.on {
   background: var(--ink);
   color: var(--bg);
