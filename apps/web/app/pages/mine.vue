@@ -85,6 +85,7 @@ async function setVisibility(g: SavedGameSummary, e: Event) {
               <GameCover :title="g.title" :type="g.pluginId" :image="g.coverImage" />
               <div class="card-body">
                 <div class="card-title">{{ g.title }}</div>
+                <PlayerBadge :plugin-id="g.pluginId" />
                 <div class="card-meta">
                   <span class="badge type">{{ typeName(g.pluginId) }}</span>
                   <select

@@ -160,6 +160,7 @@ async function remove() {
           <span v-for="t in game.tags" :key="t" class="badge">{{ t }}</span>
         </div>
         <p v-if="game.description" class="detail-desc">{{ game.description }}</p>
+        <PlayerBadge :plugin-id="game.pluginId" />
         <p class="detail-note">
           Host this on a big screen, players join from their phones with the room code that appears.
         </p>

@@ -3,6 +3,7 @@ import { flagshipGames, gameCatalog } from '@doot-games/games/catalog'
 import { themeList } from '@doot-games/themes'
 import { GameCover } from '@doot-games/ui'
 import { computed, ref } from 'vue'
+import { fitsGroup, rangeError } from '../utils/playerCounts'
 
 interface SavedGameSummary {
   id: string
@@ -21,6 +22,20 @@ const publicGames = computed(() => pub.value?.games ?? [])
 const typeName = (id: string) => gameCatalog.find((c) => c.id === id)?.name ?? id
 
 // ---- filters -------------------------------------------------------------
+const ninePlus = ref(false)
+const low = ref<number | ''>('')
+const high = ref<number | ''>('')
+const error = computed(() => rangeError(low.value, high.value))
+function selectSize(size: number | '') {
+  ninePlus.value = size === 9
+  low.value = size
+  high.value = ninePlus.value ? '' : size
+}
+function matchesPlayers(id: string) {
+  const game = gameCatalog.find((g) => g.id === id)
+  if (ninePlus.value) return !!game && (game.maxPlayers ?? Number.POSITIVE_INFINITY) >= 9
+  return !error.value && fitsGroup(game, low.value, high.value)
+}
 const search = ref('')
 const typeFilter = ref<string>('all')
 const themeFilter = ref<string>('all')
@@ -42,6 +57,7 @@ const doot = computed(() =>
   flagshipGames
     .filter((g) => typeFilter.value === 'all' || g.id === typeFilter.value)
     .filter((g) => themeFilter.value === 'all') // flagships are theme-agnostic
+    .filter((g) => matchesPlayers(g.id))
     .filter((g) => textMatch(g.name, g.id))
     .slice()
     .sort((a, b) => a.name.localeCompare(b.name)),
@@ -51,15 +67,11 @@ const community = computed(() =>
   publicGames.value
     .filter((g) => typeFilter.value === 'all' || g.pluginId === typeFilter.value)
     .filter((g) => themeFilter.value === 'all' || g.themeId === themeFilter.value)
+    .filter((g) => matchesPlayers(g.pluginId))
     .filter((g) => textMatch(g.title, g.pluginId)),
 )
 
-// Spotlight Retro Arcade in the top feature slot (fall back to the first flagship
-// if it is ever removed).
-const FEATURED_ID = 'retro-arcade'
-const featured = computed(
-  () => flagshipGames.find((g) => g.id === FEATURED_ID) ?? flagshipGames[0] ?? null,
-)
+const featured = computed(() => doot.value.find((game) => game.id === 'retro-arcade'))
 </script>
 
 <template>
@@ -90,6 +102,23 @@ const featured = computed(
                 <button v-for="t in themeList" :key="t.id" class="chip" :class="{ on: themeFilter === t.id }" :aria-pressed="themeFilter === t.id" @click="themeFilter = t.id">{{ t.name }}</button>
               </div>
             </div>
+            <div class="chip-row">
+              <span id="filter-players-lbl" class="filter-lbl">Players</span>
+              <div class="chip-scroll" role="group" aria-labelledby="filter-players-lbl">
+                <button class="chip" :aria-pressed="low === '' && high === ''" @click="selectSize('')">All</button>
+                <button v-for="n in 9" :key="n" class="chip" :aria-pressed="ninePlus ? n === 9 : low === n && high === n" @click="selectSize(n)">
+                  {{ n === 9 ? '9+' : n }}
+                </button>
+              </div>
+            </div>
+            <div class="range" role="group" aria-label="Group size range" aria-describedby="range-help">
+              <label>Min <input v-model.number="low" type="number" min="1" @input="ninePlus = false" :aria-invalid="!!error" /></label>
+              <label>Max <input v-model.number="high" type="number" min="1" @input="ninePlus = false" :aria-invalid="!!error" /></label>
+              <button class="chip" @click="selectSize('')">Clear</button>
+              <span id="range-help">{{ ninePlus ? 'Supports groups of 9 or more. Enter your exact count to check the limit.' : 'Games must fit every group size in the range. Enter one size for an exact match.' }}</span>
+            </div>
+            <p v-if="error" role="alert">{{ error }}</p>
+            <p v-else role="status">{{ doot.length + community.length }} {{ doot.length + community.length === 1 ? 'game' : 'games' }} found</p>
           </div>
         </div>
 
@@ -98,6 +127,7 @@ const featured = computed(
           <div class="fcontent">
             <span class="fkick">Featured · Game From Doot</span>
             <h2>{{ featured.name }}</h2>
+            <PlayerBadge :plugin-id="featured.id" />
             <p>{{ featured.description }}</p>
             <span class="btn btn-primary">Host now</span>
           </div>
@@ -113,6 +143,7 @@ const featured = computed(
             <GameCover :title="g.name" :type="g.id" />
             <div class="card-body">
               <div class="card-title">{{ g.name }}</div>
+              <PlayerBadge :plugin-id="g.id" />
               <p class="card-desc">{{ g.description }}</p>
               <span class="card-cta">Host now &rarr;</span>
             </div>
@@ -129,6 +160,7 @@ const featured = computed(
             <GameCover :title="g.title" :type="g.pluginId" :image="g.coverImage" />
             <div class="card-body">
               <div class="card-title">{{ g.title }}</div>
+              <PlayerBadge :plugin-id="g.pluginId" />
               <p v-if="g.description" class="card-desc">{{ g.description }}</p>
               <div class="card-meta">
                 <span class="badge type">{{ typeName(g.pluginId) }}</span>
@@ -140,7 +172,8 @@ const featured = computed(
             </div>
           </div>
         </div>
-        <p v-else class="empty">
+        <p v-if="!community.length && publicGames.length" class="empty">No public games match these filters.</p>
+        <p v-else-if="!publicGames.length" class="empty">
           No public games yet. <NuxtLink to="/create" class="explore-link">Build one</NuxtLink> and set it public to see it here.
         </p>
       </section>
@@ -222,7 +255,7 @@ const featured = computed(
 }
 .filter-lbl {
   flex: none;
-  width: 46px;
+  width: 68px;
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.1em;
@@ -247,6 +280,23 @@ const featured = computed(
   border-color: var(--line);
   color: var(--ink);
 }
+.range {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.range input {
+  width: 5rem;
+  padding: 7px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: var(--bd) solid var(--line);
+  border-radius: 10px;
+}
+.chip[aria-pressed="true"],
 .chip.on {
   background: var(--ink);
   color: var(--bg);

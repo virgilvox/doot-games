@@ -121,6 +121,7 @@ useDootSeo({
             <GameCover :title="g.name" :type="g.id" />
             <div class="card-body">
               <div class="card-title">{{ g.name }}</div>
+              <PlayerBadge :plugin-id="g.id" />
               <p class="rail-desc">{{ g.description }}</p>
               <span class="card-cta">Host now &rarr;</span>
             </div>
@@ -141,6 +142,7 @@ useDootSeo({
             <span v-if="g.featured" class="feat-badge">Featured</span>
             <div class="card-body">
               <div class="card-title">{{ g.title }}</div>
+              <PlayerBadge :plugin-id="g.pluginId" />
               <p v-if="g.description" class="rail-desc">{{ g.description }}</p>
               <div v-else class="card-meta"><span class="badge type">{{ typeName(g.pluginId) }}</span></div>
               <NuxtLink v-if="g.authorHandle" :to="`/u/@${g.authorHandle}`" class="card-by card-by-link">by @{{ g.authorHandle }}</NuxtLink>

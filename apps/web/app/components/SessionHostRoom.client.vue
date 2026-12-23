@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lobbyCount } from '../utils/playerCounts'
 /**
  * Hosts a SESSION: several games played back to back in one room (a "night of
  * games"). Players join once and stay for all of them; between games the room
@@ -208,7 +209,9 @@ function newRoom() {
       <NuxtLink to="/" class="home-link" aria-label="Doot home"><DootLogo :size="40" /></NuxtLink>
       <div class="bar-right">
         <span v-if="idx >= 0 && !finished" class="chip">Game {{ idx + 1 }}/{{ picks.length }}</span>
-        <span class="chip">{{ playerCount }} {{ playerCount === 1 ? 'player' : 'players' }}</span>
+        <span class="chip" role="status" aria-atomic="true">
+          {{ lobbyCount(playerCount, room.phase.value === 'lobby' ? currentPlugin?.manifest : undefined) }}
+        </span>
         <span class="code mono">{{ room.code.value }}</span>
         <button v-if="canNewRoom" type="button" class="newroom" title="Start a fresh room with a new code" @click="newRoom">New room</button>
       </div>

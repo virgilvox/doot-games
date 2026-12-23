@@ -41,6 +41,7 @@ useDootSeo({
         <span class="kicker">{{ game.flagship ? 'Game From Doot' : 'Building block' }}</span>
         <h1 class="detail-title">{{ game.name }}</h1>
         <p v-if="game.description" class="detail-desc">{{ game.description }}</p>
+        <PlayerBadge :plugin-id="game.id" />
         <p class="detail-note">
           Host it on a big screen and players join from their phones with the room code that appears.
           Open it in the editor to remix the rounds and save your own version.
