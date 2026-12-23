@@ -13,7 +13,6 @@ const label = computed(() => playerLabel(gameCatalog.find((game) => game.id === 
 
 <style scoped>
 .player-badge {
-  align-self: flex-start;
   width: fit-content;
   white-space: nowrap;
 }

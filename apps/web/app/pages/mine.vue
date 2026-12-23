@@ -80,12 +80,11 @@ async function setVisibility(g: SavedGameSummary, e: Event) {
             <!-- Stretched-link card: the card body is a plain container with one
                  full-bleed link to /g/<id>, so the inline visibility <select> can sit
                  ABOVE it without nesting an interactive control inside an anchor. -->
-            <div v-for="g in filtered" :key="g.id" class="card card-link">
+            <div v-for="g in filtered" :key="g.id" class="card card-link game-card">
               <NuxtLink :to="`/g/${g.id}`" class="card-stretch" :aria-label="`Manage ${g.title}`" />
               <GameCover :title="g.title" :type="g.pluginId" :image="g.coverImage" />
               <div class="card-body">
                 <div class="card-title">{{ g.title }}</div>
-                <PlayerBadge :plugin-id="g.pluginId" />
                 <div class="card-meta">
                   <span class="badge type">{{ typeName(g.pluginId) }}</span>
                   <select
@@ -100,7 +99,10 @@ async function setVisibility(g: SavedGameSummary, e: Event) {
                     <option value="public">Public</option>
                   </select>
                 </div>
-                <span class="card-cta">Manage &amp; host &rarr;</span>
+                <div class="game-card-footer">
+                  <span class="card-cta">Manage &amp; host &rarr;</span>
+                  <PlayerBadge :plugin-id="g.pluginId" />
+                </div>
               </div>
             </div>
           </div>
@@ -145,13 +147,6 @@ async function setVisibility(g: SavedGameSummary, e: Event) {
 .chip .n {
   opacity: 0.7;
   margin-left: 3px;
-}
-.card-cta {
-  display: inline-block;
-  margin-top: 4px;
-  color: var(--primary);
-  font-weight: 800;
-  font-size: 14px;
 }
 .badge.vis-public {
   border-color: var(--c5);

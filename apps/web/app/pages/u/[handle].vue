@@ -70,16 +70,18 @@ useDootSeo({
           <div><span class="kicker">Public games</span><h2>{{ games.length }} {{ games.length === 1 ? 'game' : 'games' }}</h2></div>
         </div>
         <div v-if="games.length" class="grid">
-          <NuxtLink v-for="g in games" :key="g.id" :to="`/g/${g.id}`" class="card">
+          <NuxtLink v-for="g in games" :key="g.id" :to="`/g/${g.id}`" class="card game-card">
             <GameCover :title="g.title" :type="g.pluginId" :image="g.coverImage" />
             <div class="card-body">
               <div class="card-title">{{ g.title }}</div>
-              <PlayerBadge :plugin-id="g.pluginId" />
               <div class="card-meta">
                 <span class="badge type">{{ typeName(g.pluginId) }}</span>
                 <span class="badge">{{ g.themeId }}</span>
               </div>
-              <span class="card-cta">View &amp; host &rarr;</span>
+              <div class="game-card-footer">
+                <span class="card-cta">View &amp; host &rarr;</span>
+                <PlayerBadge :plugin-id="g.pluginId" />
+              </div>
             </div>
           </NuxtLink>
         </div>
@@ -157,13 +159,6 @@ useDootSeo({
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-}
-.card-cta {
-  display: inline-block;
-  margin-top: 8px;
-  color: var(--primary);
-  font-weight: 800;
-  font-size: 14px;
 }
 .empty {
   color: var(--ink-soft);

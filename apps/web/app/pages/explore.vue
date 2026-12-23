@@ -127,9 +127,11 @@ const featured = computed(() => doot.value.find((game) => game.id === 'retro-arc
           <div class="fcontent">
             <span class="fkick">Featured · Game From Doot</span>
             <h2>{{ featured.name }}</h2>
-            <PlayerBadge :plugin-id="featured.id" />
             <p>{{ featured.description }}</p>
-            <span class="btn btn-primary">Host now</span>
+            <div class="game-card-footer">
+              <span class="btn btn-primary">Host now</span>
+              <PlayerBadge :plugin-id="featured.id" />
+            </div>
           </div>
           <div class="fart"><GameCover :title="featured.name" :type="featured.id" :height="200" /></div>
         </NuxtLink>
@@ -139,13 +141,15 @@ const featured = computed(() => doot.value.find((game) => game.id === 'retro-arc
       <section v-if="doot.length" class="section">
         <div class="section-head"><div><span class="kicker">Ready to play</span><h2>Games From Doot</h2></div></div>
         <div class="grid">
-          <NuxtLink v-for="g in doot" :key="g.id" :to="`/game/${g.id}`" class="card">
+          <NuxtLink v-for="g in doot" :key="g.id" :to="`/game/${g.id}`" class="card game-card">
             <GameCover :title="g.name" :type="g.id" />
             <div class="card-body">
               <div class="card-title">{{ g.name }}</div>
-              <PlayerBadge :plugin-id="g.id" />
               <p class="card-desc">{{ g.description }}</p>
-              <span class="card-cta">Host now &rarr;</span>
+              <div class="game-card-footer">
+                <span class="card-cta">Host now &rarr;</span>
+                <PlayerBadge :plugin-id="g.id" />
+              </div>
             </div>
           </NuxtLink>
         </div>
@@ -155,12 +159,11 @@ const featured = computed(() => doot.value.find((game) => game.id === 'retro-arc
       <section class="section">
         <div class="section-head"><div><span class="kicker">From the community</span><h2>Public games</h2></div></div>
         <div v-if="community.length" class="grid">
-          <div v-for="g in community" :key="g.id" class="card card-link">
+          <div v-for="g in community" :key="g.id" class="card card-link game-card">
             <NuxtLink :to="`/g/${g.id}`" class="card-stretch" :aria-label="`${g.title}, view and host`" />
             <GameCover :title="g.title" :type="g.pluginId" :image="g.coverImage" />
             <div class="card-body">
               <div class="card-title">{{ g.title }}</div>
-              <PlayerBadge :plugin-id="g.pluginId" />
               <p v-if="g.description" class="card-desc">{{ g.description }}</p>
               <div class="card-meta">
                 <span class="badge type">{{ typeName(g.pluginId) }}</span>
@@ -168,7 +171,10 @@ const featured = computed(() => doot.value.find((game) => game.id === 'retro-arc
               </div>
               <NuxtLink v-if="g.authorHandle" :to="`/u/@${g.authorHandle}`" class="card-by card-by-link">by @{{ g.authorHandle }}</NuxtLink>
               <p v-else-if="g.authorName" class="card-by">by {{ g.authorName }}</p>
-              <span class="card-cta">View &amp; host &rarr;</span>
+              <div class="game-card-footer">
+                <span class="card-cta">View &amp; host &rarr;</span>
+                <PlayerBadge :plugin-id="g.pluginId" />
+              </div>
             </div>
           </div>
         </div>
@@ -325,6 +331,14 @@ const featured = computed(() => doot.value.find((game) => game.id === 'retro-arc
   align-items: flex-start;
   justify-content: center;
 }
+@media (max-width: 360px) {
+  .fcontent {
+    padding-inline: 14px;
+  }
+  .fcontent .btn {
+    padding-inline: 12px;
+  }
+}
 .fkick {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -370,13 +384,6 @@ const featured = computed(() => doot.value.find((game) => game.id === 'retro-arc
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-soft);
-}
-.card-cta {
-  display: inline-block;
-  margin-top: 4px;
-  color: var(--primary);
-  font-weight: 800;
-  font-size: 14px;
 }
 .explore-link {
   color: var(--primary);

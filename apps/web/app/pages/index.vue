@@ -117,13 +117,15 @@ useDootSeo({
           <NuxtLink class="more" to="/explore">See all &rarr;</NuxtLink>
         </div>
         <div class="rail">
-          <NuxtLink v-for="g in flagshipsSorted" :key="g.id" :to="`/game/${g.id}`" class="card rail-card">
+          <NuxtLink v-for="g in flagshipsSorted" :key="g.id" :to="`/game/${g.id}`" class="card rail-card game-card">
             <GameCover :title="g.name" :type="g.id" />
             <div class="card-body">
               <div class="card-title">{{ g.name }}</div>
-              <PlayerBadge :plugin-id="g.id" />
               <p class="rail-desc">{{ g.description }}</p>
-              <span class="card-cta">Host now &rarr;</span>
+              <div class="game-card-footer">
+                <span class="card-cta">Host now &rarr;</span>
+                <PlayerBadge :plugin-id="g.id" />
+              </div>
             </div>
           </NuxtLink>
         </div>
@@ -136,17 +138,20 @@ useDootSeo({
           <NuxtLink class="more" to="/explore">See all &rarr;</NuxtLink>
         </div>
         <div class="rail">
-          <div v-for="g in fresh" :key="g.id" class="card rail-card card-link">
+          <div v-for="g in fresh" :key="g.id" class="card rail-card card-link game-card">
             <NuxtLink :to="`/g/${g.id}`" class="card-stretch" :aria-label="`${g.title}, view and host`" />
             <GameCover :title="g.title" :type="g.pluginId" :image="g.coverImage" />
             <span v-if="g.featured" class="feat-badge">Featured</span>
             <div class="card-body">
               <div class="card-title">{{ g.title }}</div>
-              <PlayerBadge :plugin-id="g.pluginId" />
               <p v-if="g.description" class="rail-desc">{{ g.description }}</p>
               <div v-else class="card-meta"><span class="badge type">{{ typeName(g.pluginId) }}</span></div>
               <NuxtLink v-if="g.authorHandle" :to="`/u/@${g.authorHandle}`" class="card-by card-by-link">by @{{ g.authorHandle }}</NuxtLink>
               <p v-else-if="g.authorName" class="card-by">by {{ g.authorName }}</p>
+              <div class="game-card-footer">
+                <span class="card-cta">View &amp; host &rarr;</span>
+                <PlayerBadge :plugin-id="g.pluginId" />
+              </div>
             </div>
           </div>
         </div>
@@ -507,12 +512,6 @@ useDootSeo({
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-.card-cta {
-  display: inline-block;
-  color: var(--primary);
-  font-weight: 800;
-  font-size: 14px;
 }
 /* Build-a-custom-game band: pitch on the left, a real screenshot of the builder on
    the right (the full editor layout: rounds rail + the open round + phone preview). */
