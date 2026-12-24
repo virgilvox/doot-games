@@ -1931,3 +1931,24 @@ describe('a relay that reorders the host burst', () => {
     expect(writes).toEqual(['open', 'locked', 'reveal', ...ROUND_SETTLE_DELAYS_MS.map(() => 'reveal')])
   })
 })
+
+describe('RoomRuntime TTL', () => {
+  it('publishes every value with an absolute TTL in seconds that fits the wire', async () => {
+    const hub = new FakeHub()
+    const relay = new FakeRelayClient(hub)
+    const ttls: unknown[] = []
+    const set = relay.set.bind(relay)
+    relay.set = (address: string, value: RelayValue, opts?: unknown) => {
+      ttls.push(opts)
+      set(address, value)
+    }
+    const host = new RoomRuntime({ relay, room: 'ABCD', role: 'host', now: () => 0 })
+    cleanups.push(() => host.dispose())
+    await host.connect()
+    host.loadGame(GAME)
+    expect(ttls.length).toBeGreaterThan(0)
+    // CLASP's ttl is seconds in a 31-bit field: 8 hours, not 8 hours of
+    // microseconds (which wraps to about 28 years).
+    for (const opts of ttls) expect(opts).toEqual({ ttl: 8 * 3600, absolute: true })
+  })
+})

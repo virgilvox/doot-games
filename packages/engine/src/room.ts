@@ -23,7 +23,7 @@ import {
 import { claspEncodedSize } from './blob'
 import { computeJoinedAtIndex, isEligible } from './eligibility'
 import { makeRoomCode, playerId } from './identity'
-import { DEFAULT_TTL_US, type RelayClient, type RelayValue, type Unsubscribe } from './relay'
+import { DEFAULT_TTL_SECONDS, type RelayClient, type RelayValue, type Unsubscribe } from './relay'
 import {
   type HostAction,
   INITIAL_STATE,
@@ -205,8 +205,8 @@ export interface RoomRuntimeOptions {
   name?: string
   /** Injectable clock for tests; defaults to `Date.now`. */
   now?: () => number
-  /** Absolute TTL (microseconds) on every published value. */
-  ttlUs?: number
+  /** Absolute TTL (seconds) on every published value. */
+  ttlSeconds?: number
   /** Host only: a per-host-instance token the app persists across reload (e.g. in
    *  sessionStorage). It lets a reloaded host recognize its OWN live room and keep the
    *  code (so players aren't stranded), while a genuinely different host colliding on
@@ -272,7 +272,7 @@ export class RoomRuntime {
 
   private relay: RelayClient
   private now: () => number
-  private ttlUs: number
+  private ttlSeconds: number
   /** Host only: this host instance's token (see RoomRuntimeOptions.hostToken). */
   private hostToken: string | null
   /** Optional display-name transform (see RoomRuntimeOptions.nameFilter). */
@@ -388,7 +388,7 @@ export class RoomRuntime {
     this.relay = opts.relay
     this.room = opts.room
     this.now = opts.now ?? Date.now
-    this.ttlUs = opts.ttlUs ?? DEFAULT_TTL_US
+    this.ttlSeconds = opts.ttlSeconds ?? DEFAULT_TTL_SECONDS
     this.hostToken = opts.hostToken ?? null
     this.nameFilter = opts.nameFilter ?? null
     const name = opts.name ?? ''
@@ -1080,7 +1080,7 @@ export class RoomRuntime {
   }
 
   private publish(address: string, value: RelayValue): void | Promise<void> {
-    return this.relay.set(address, value, { ttl: this.ttlUs, absolute: true })
+    return this.relay.set(address, value, { ttl: this.ttlSeconds, absolute: true })
   }
 
   /**

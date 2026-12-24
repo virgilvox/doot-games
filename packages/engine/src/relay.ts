@@ -24,10 +24,11 @@ export type { AssetTransport }
 export const DEFAULT_RELAY_URL = 'wss://relay.clasp.to'
 
 /**
- * Default absolute TTL on every published value (8 hours), in microseconds,
- * the relay's TTL unit, so the public relay does not accumulate dead rooms.
+ * Default absolute TTL on every published value (8 hours), in seconds, the
+ * unit CLASP's `ttl` takes on the wire, so the public relay does not
+ * accumulate dead rooms. The wire field holds 31 bits: a larger number wraps.
  */
-export const DEFAULT_TTL_US = 8 * 3600 * 1000 * 1000
+export const DEFAULT_TTL_SECONDS = 8 * 3600
 
 export interface RelayPublishOptions {
   /** Time-to-live. With `absolute: true` this is an absolute lifetime. */
