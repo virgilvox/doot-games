@@ -38,3 +38,7 @@ First-party blocks, games, the generic renderer, and the registry.
   answer withholding.
 
 No game imports another. A new game composes blocks; a new round kind is one block.
+
+Keep each game's minPlayers and optional maxPlayers in the server-safe catalog in sync
+with its manifest. The catalog test checks both fields. Discovery uses these limits for
+active players only and displays an unspecified maximum as an open range (e.g. 3+).

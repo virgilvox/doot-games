@@ -14,6 +14,8 @@ describe('game catalog', () => {
       const plugin = builtinPlugins.find((p) => p.manifest.id === entry.id)
       expect(plugin?.manifest.name).toBe(entry.name)
       expect(plugin?.manifest.version).toBe(entry.version)
+      expect(plugin?.manifest.minPlayers).toBe(entry.minPlayers)
+      expect(plugin?.manifest.maxPlayers).toBe(entry.maxPlayers)
       // A flagship is a manifest opt-in AND must ship a content pool (buildConfig),
       // so a "Game From Doot" is always a real, replayable, host-now game.
       expect(entry.flagship).toBe(!!plugin?.manifest.flagship)

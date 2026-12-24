@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lobbyCount } from '../utils/playerCounts'
 /**
  * Hosts a game on the big screen. Client-only (it opens a CLASP connection):
  * it creates a room, loads the plugin's default composition (publishing a
@@ -193,7 +194,9 @@ function endGame() {
     <template #bar>
       <NuxtLink to="/" class="home-link" aria-label="Doot home"><DootLogo :size="40" /></NuxtLink>
       <div class="bar-right">
-        <span class="chip">{{ playerCount }} {{ playerCount === 1 ? 'player' : 'players' }}</span>
+        <span class="chip" role="status" aria-atomic="true">
+          {{ lobbyCount(playerCount, room.phase.value === 'lobby' ? game.manifest : undefined) }}
+        </span>
         <span class="chip" :class="room.connected.value ? 'live' : 'dead'">
           {{ room.connected.value ? 'connected' : 'connecting…' }}
         </span>
