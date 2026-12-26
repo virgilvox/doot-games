@@ -63,6 +63,7 @@ export const gameCatalog: GameCatalogEntry[] = [
   { id: 'call-it', name: 'Call It', version: '0.1.0', flagship: true, description: 'Live predictions for a room with a screen on. The host calls it, you pick, and calling it right scores.' },
   { id: 'retro-arcade', name: 'Retro Arcade', version: '0.1.0', flagship: true, description: 'Any ROM, played together. Phones and gamepads are the controllers, in the room or remote.' },
   { id: 'pit-party', name: 'Pit Party', version: '0.1.0', flagship: true, description: 'A split-screen kart Grand Prix. Drive from your phone, drift for boosts, race for the cup.' },
+  { id: 'party-bingo', name: 'Party Bingo', version: '0.1.0', flagship: false, description: '75-ball number bingo. Numbers roll in with a drumroll; tap your cells when the host calls them.' },
   { id: 'custom', name: 'Custom', version: '0.1.0', flagship: false, description: 'Mix any blocks, or paste a markdown spec to build a whole game at once.' },
 ]
 

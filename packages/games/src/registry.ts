@@ -20,6 +20,7 @@ import { hivemind } from './games/hivemind'
 import { madLibs } from './games/mad-libs'
 import { mostLikely } from './games/most-likely'
 import { openMic } from './games/open-mic'
+import { partyBingo } from './games/party-bingo'
 import { pitParty } from './games/pit-party'
 import { poll } from './games/poll'
 import { quipClash } from './games/quip-clash'
@@ -80,6 +81,7 @@ export const builtinPlugins: GamePlugin[] = [
   callIt,
   retroArcade,
   pitParty,
+  partyBingo,
   custom,
 ]
 

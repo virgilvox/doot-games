@@ -1,0 +1,36 @@
+# Party Bingo - turnkey stack. The plugin is already inside this tree
+# (packages/games/src/games/party-bingo/, registered in registry.ts +
+# catalog.ts), so this is the repo's standard build with one extra game.
+#
+#   git clone https://github.com/TheJamLabs/doot-games  # default branch main
+#   cd doot-games
+#   docker compose -f docker/docker-compose.party-bingo.yml up -d --build
+#
+# Then open http://localhost:3000, pick "Party Bingo" (or go straight to
+# /host/party-bingo), and join from phones via the QR code.
+#
+# State lives in the named volume doot-pbdata (SQLite at /app/.data inside
+# the container), so it survives restarts and image rebuilds. To wipe it:
+#   docker volume rm doot-pbdata
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: doot-party-bingo:local
+    ports:
+      - '3000:3000'
+    environment:
+      - CLASP_RELAY_URL=wss://relay.clasp.to
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:3000}
+      # No DATABASE_URL: the app falls back to its local SQLite file
+      # (.data/doot.sqlite inside the container), which the volume below
+      # persists. Set DATABASE_URL here if you want Postgres instead.
+      - SESSION_PASSWORD=${SESSION_PASSWORD:-party-bingo-dev-session-password-32-chars}
+    volumes:
+      - doot-pbdata:/app/.data
+    restart: unless-stopped
+
+volumes:
+  doot-pbdata:
