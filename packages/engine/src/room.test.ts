@@ -130,7 +130,7 @@ describe('RoomRuntime host actions', () => {
 
   it('publishes the start state and walks the round cycle', async () => {
     const hub = new FakeHub()
-    let t = 1_000
+    const t = 1_000
     const host = makeHost(hub, () => t)
     await host.connect()
     host.loadGame(GAME)
@@ -467,6 +467,40 @@ describe('RoomRuntime sessions (nextGame)', () => {
     answerKeys: { 0: { correct: 0 } as RelayValue },
   }
 
+
+  it('prepares a clean lobby while preserving connected players across games', async () => {
+    const hub = new FakeHub()
+    const host = makeHost(hub, () => 0)
+    const lee = makePlayer(hub, 'Lee', () => 0)
+    await host.connect()
+    host.loadGame(GAME)
+    await lee.connect()
+    await flush()
+    host.start()
+    host.openVoting()
+    await flush()
+    lee.submit({ choice: 1 })
+    await flush()
+    expect(host.inputsFor(0).size).toBe(1)
+    host.lock()
+    host.reveal()
+    await host.finish({ winner: 'Lee' })
+    await flush()
+    expect(lee.getSnapshot().results).toBeTruthy()
+    host.prepareLobby(GAME2)
+    await flush()
+    expect(lee.getSnapshot().phase).toBe('lobby')
+    expect(lee.getSnapshot().meta).toEqual(GAME2.meta)
+    expect(lee.getSnapshot().results).toBeFalsy()
+    expect(host.inputsFor(0).size).toBe(0)
+    expect(host.recentPlayers().map(p => p.name)).toEqual(['Lee'])
+    host.start()
+    host.openVoting()
+    await flush()
+    lee.submit({ choice: 0 })
+    await flush()
+    expect(host.inputsFor(0).size).toBe(1)
+  })
 
   it('lets a late joiner play every round of the NEXT game (was locked out of 0..N-1)', async () => {
     const hub = new FakeHub()

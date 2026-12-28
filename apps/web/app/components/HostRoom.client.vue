@@ -5,16 +5,19 @@
  * redacted config), provides the room, and renders the game's Host view, the
  * generic block renderer, or the plugin's own override.
  */
-import { createClaspRelay } from '@doot-games/engine'
-import { provideDootRoom, useDootRoom } from '@doot-games/engine/vue'
-import { GameHost, getPlugin, inlineDecks, poolRowsFor } from '@doot-games/games'
+import { provideDootRoom } from '@doot-games/engine/vue'
+import { type HostControl, hostControls, GameHost, getPlugin, inlineDecks, poolRowsFor } from '@doot-games/games'
 import { DootLogo, Stage } from '@doot-games/ui'
-import { computed, onScopeDispose, provide, reactive, watch } from 'vue'
+import { computed, provide, reactive, watch } from 'vue'
 
 import type { GameComposition } from '@doot-games/sdk'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  connection?: ReturnType<typeof useHostConnection>
+  switching?: boolean
+  onControl?: (control: HostControl) => void
   pluginId: string
+  tvDrive?: boolean | null
   /** An explicit composition to host (a saved game); falls back to the draft, then the default deck. */
   config?: GameComposition
   /** Theme to host under; falls back to the global theme selection. */
@@ -22,8 +25,8 @@ const props = defineProps<{
   /** The saved game's id, present only when hosting a stored game (not a template).
    *  Used to record a play (durable historical stat) when the room actually starts. */
   gameId?: string
-}>()
-const runtime = useRuntimeConfig()
+}>(), { tvDrive: null })
+
 
 const plugin = getPlugin(props.pluginId)
 if (!plugin) throw createError({ statusCode: 404, statusMessage: `Unknown game type: ${props.pluginId}` })
@@ -38,14 +41,10 @@ const themeState = useState<string>('doot-theme', () => 'doot')
 // refresh of THIS game resumes it. See useHostSession.
 // An editor hand-off (`?draft=1`) is a different game from the stock type, so it gets
 // its own room + lobby memory: sharing one would resume one's run inside the other.
-const sessionContext = props.gameId
+const sessionContext = props.tvDrive != null ? 'tv' : props.gameId
   ? `g:${props.gameId}`
   : `${useRoute().query.draft === '1' ? 'd' : 'p'}:${props.pluginId}`
-const { room: roomCode, token: hostToken, lobby: savedLobby } = useHostSession({ context: sessionContext })
-const relay = createClaspRelay(runtime.public.relayUrl as string, { name: 'doot-host' }, { assets: createEphemeralAssets(roomCode) })
-const room = useDootRoom({ relay, room: roomCode, role: 'host', hostToken, nameFilter: playerNameFilter })
-// Close the socket (and stop the reconnect supervisor) when this host unmounts.
-onScopeDispose(() => relay.close())
+const { room, roomCode, savedLobby } = props.connection ?? useHostConnection(sessionContext)
 provideDootRoom(room)
 // If the engine regenerates the code (a genuine collision on a fresh host), persist the
 // settled code so a later reload resumes the right room.
@@ -73,7 +72,7 @@ const { timersOff, contentFilter } = hosted
 // `pool` key in config.decks). `inlineDecks` unwraps it to a Deck; a `{ref}` is already
 // resolved to inline server-side on the play read, and a dropped/unreadable ref is absent.
 // An editor hand-off (`?draft=1`) carries its decks already resolved, so read it too.
-const poolDeckInline = game.contentPool ? inlineDecks((props.config ?? fromDraft?.config)?.decks)['pool'] : undefined
+const poolDeckInline = game.contentPool ? inlineDecks((props.config ?? fromDraft?.config)?.decks).pool : undefined
 
 // For a pooled flagship, let the host pick the round count from the lobby. True for a
 // fresh-hosted flagship, OR a saved game that attaches a creator pool deck (so the
@@ -114,12 +113,17 @@ function resolveConfig(): GameComposition {
 }
 
 function buildLoadedGame() {
-  return hosted.buildLoadedGame(game, resolveConfig(), themeId)
+  const config = resolveConfig()
+  const launch = props.tvDrive == null ? config : {
+    ...config, settings: { ...config.settings, firstToJoinDrives: props.tvDrive },
+  }
+  return hosted.buildLoadedGame(game, launch, themeId)
 }
 function load() {
   room.host.loadGame(buildLoadedGame())
 }
-load()
+if (props.switching) room.host.prepareLobby(buildLoadedGame())
+else load()
 // "Play again": keep this crowd (no re-scan), wipe the previous game's scores, and
 // restart at round 1. nextGame() clears the prior inputs at every round address (so
 // no score bleed) but keeps the room + roster. Same room code, same content (the
@@ -166,6 +170,7 @@ watch(
 )
 
 const HostView = plugin.components?.Host ?? GameHost
+if (props.onControl && HostView === GameHost) provide(hostControls, props.onControl)
 const playerCount = computed(() => room.players.value.length)
 
 // "New room": drop this tab's room and reload for a brand-new code + clean roster, so a
@@ -198,6 +203,7 @@ function endGame() {
           {{ room.connected.value ? 'connected' : 'connecting…' }}
         </span>
         <span class="code mono">{{ room.code.value }}</span>
+        <template v-if="!onControl">
         <button
           v-if="room.phase.value === 'active'"
           type="button"
@@ -208,6 +214,7 @@ function endGame() {
           End game
         </button>
         <button v-else type="button" class="newroom" title="Start a fresh room with a new code" @click="newRoom">New room</button>
+        </template>
       </div>
     </template>
     <component :is="HostView" :plugin="plugin" />

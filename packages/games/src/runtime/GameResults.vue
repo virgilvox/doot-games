@@ -11,7 +11,8 @@
  */
 import type { StandardResults } from '@doot-games/sdk'
 import { ConfettiBurst, Leaderboard, StatStrip, VoteBars, WinnerBoard, teamColor } from '@doot-games/ui'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { nextResult } from './hostControls'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { distributionToBars } from './derive'
 import { type PageLimits, type Slide, barsFit, distSlides, hasBars, isPodium, podiumEntries, podiumFit } from './slides'
 
@@ -336,6 +337,15 @@ watch([stageH, () => props.results], () => {
   fitShrink.value = {}
 })
 
+const paging = inject(nextResult, null)
+const controlled = !!paging
+if (paging) {
+  watch([current, () => slides.value.length], ([index, count]) => {
+    paging.value = index + 1 < count ? () => goTo(index + 1) : undefined
+  }, { immediate: true })
+  onBeforeUnmount(() => { paging.value = undefined })
+}
+
 function go(delta: number) {
   const n = slides.value.length
   if (n === 0) return
@@ -475,7 +485,7 @@ onBeforeUnmount(() => {
     <template v-else>
       <div v-if="slides.length" class="ccarousel">
         <button
-          v-if="slides.length > 1"
+          v-if="!controlled && slides.length > 1"
           type="button"
           class="cside"
           aria-label="Previous section"
@@ -492,7 +502,7 @@ onBeforeUnmount(() => {
           <!-- Jump straight to a section. A long quiz is one breakdown per question,
                and stepping to question 17 with the arrows is 17 presses; the dots make
                every section one click, and show at a glance how many there are. -->
-          <nav v-if="slides.length > 1" class="cdots" aria-label="Results sections">
+          <nav v-if="!controlled && slides.length > 1" class="cdots" aria-label="Results sections">
             <button
               v-for="(s, i) in slides"
               :key="i"
@@ -582,7 +592,7 @@ onBeforeUnmount(() => {
         </div>
 
         <button
-          v-if="slides.length > 1"
+          v-if="!controlled && slides.length > 1"
           type="button"
           class="cside"
           aria-label="Next section"

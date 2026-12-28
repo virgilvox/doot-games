@@ -11,7 +11,8 @@
 import type { RoundState } from '@doot-games/engine'
 import { injectDootRoom } from '@doot-games/engine/vue'
 import { MediaFrame } from '@doot-games/ui'
-import { computed, ref } from 'vue'
+import { hostControls } from '../../runtime/hostControls'
+import { computed, inject, ref } from 'vue'
 import type { GuessContent, GuessInput } from './block'
 
 const props = defineProps<{
@@ -21,6 +22,7 @@ const props = defineProps<{
   answer?: unknown
 }>()
 
+const controlled = !!inject(hostControls, null)
 const room = injectDootRoom()
 const revealed = computed(() => props.state === 'reveal')
 
@@ -133,7 +135,7 @@ const letter = (i: number) => String.fromCharCode(65 + i)
 
       <div class="status-row">
         <span class="status"><span class="dot" aria-hidden="true" /> {{ lockedCount }} locked in</span>
-        <button type="button" class="peek" :aria-pressed="showLive" @click="showLive = !showLive">
+        <button v-if="!controlled" type="button" class="peek" :aria-pressed="showLive" @click="showLive = !showLive">
           {{ showLive ? 'Hide answers' : 'Peek at answers' }}
         </button>
       </div>

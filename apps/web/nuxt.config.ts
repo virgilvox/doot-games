@@ -66,6 +66,8 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     public: {
+      tvMode: process.env.DOOT_TV_NATIVE === '1',
+      castAppId: process.env.CAST_APP_ID || '',
       relayUrl: process.env.CLASP_RELAY_URL || 'wss://relay.clasp.to',
       baseUrl: process.env.PUBLIC_BASE_URL || '',
       // Origin of the self-hosted GoatCounter instance (e.g. https://stats.doot.games).

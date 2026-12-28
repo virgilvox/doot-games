@@ -117,6 +117,8 @@ Open the app, pick a game type to **host**, put it on the big screen, and share 
 ## Usage
 
 ### Hosting a game
+
+If you want to play along from the couch, [TV Mode](./docs/tv-mode.md) lets a signed-in host pair a TV browser with a phone, join the room and run the game from one tab. This optional feature is off by default. Guests still join without accounts.
 1. Open Doot on the screen everyone can see (TV, projector, shared monitor).
 2. Pick a game and click **Host**. A 4-character room code and QR appear.
 3. Players join; you'll see them populate the lobby.

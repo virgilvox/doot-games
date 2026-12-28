@@ -3,6 +3,7 @@ import { flagshipGames, gameCatalog } from '@doot-games/games/catalog'
 import { GameCover } from '@doot-games/ui'
 import { computed, ref } from 'vue'
 
+const tvEnabled = useRuntimeConfig().public.tvMode
 const code = ref('')
 function join() {
   const c = code.value.trim().toUpperCase()
@@ -42,7 +43,7 @@ const FLAGSHIP_LEAD = ['retro-arcade', 'circuit-cypher', 'quiz-or-die', 'quip-cl
 const flagshipsSorted = [...flagshipGames].sort((a, b) => {
   const ai = FLAGSHIP_LEAD.indexOf(a.id)
   const bi = FLAGSHIP_LEAD.indexOf(b.id)
-  if (ai !== -1 || bi !== -1) return (ai === -1 ? Infinity : ai) - (bi === -1 ? Infinity : bi)
+  if (ai !== -1 || bi !== -1) return (ai === -1 ? Number.POSITIVE_INFINITY : ai) - (bi === -1 ? Number.POSITIVE_INFINITY : bi)
   return a.name.localeCompare(b.name)
 })
 
@@ -57,7 +58,18 @@ useDootSeo({
     <div class="wrap">
       <section class="hero">
         <div class="hero-text">
-          <span class="tag"><i /> Host on a screen, play on your phone</span>
+          <div class="hero-entry">
+            <span class="tag"><i /> Host on a screen, play on your phone</span>
+            <!-- A normal link also works before hydration on slower TVs. -->
+            <a v-if="tvEnabled" class="btn btn-ghost tv-entry" href="/tv">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <rect x="2" y="4" width="20" height="14" rx="3" />
+                <path d="M8 21h8M12 18v3" />
+              </svg>
+              TV Mode
+            </a>
+          </div>
           <h1>Put a game on the <span class="hl">big screen.</span> Everyone joins from their phone.</h1>
           <p class="lead">
             Doot runs party games for any room. Host trivia at the bar, guess characters at a con
@@ -223,6 +235,29 @@ useDootSeo({
 </template>
 
 <style scoped>
+.hero-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 16px;
+}
+.hero-entry .tv-entry {
+  display: none;
+  margin-bottom: 20px;
+  min-height: 48px;
+  gap: 10px;
+  background: var(--surface);
+  border-color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+.hero-entry .tv-entry:focus {
+  outline: 4px solid var(--primary);
+  outline-offset: 5px;
+}
+@media (min-width: 800px) and (min-height: 480px) and (min-aspect-ratio: 3/2),
+       (min-width: 640px) and (orientation: landscape) and (pointer: none) {
+  .hero-entry .tv-entry { display: inline-flex; }
+}
 .hero-text {
   min-width: 0;
 }

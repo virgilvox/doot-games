@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { REDACTION_RULES, gameCatalog, isKnownPlugin, redactDecks } from './catalog'
+import { REDACTION_RULES, gameCatalog, isKnownPlugin, supportsSharedLobby, redactDecks } from './catalog'
 import { builtinPlugins } from './registry'
 
 describe('game catalog', () => {
@@ -12,6 +12,7 @@ describe('game catalog', () => {
   it('names, versions, and flagship flags match the registry manifests', () => {
     for (const entry of gameCatalog) {
       const plugin = builtinPlugins.find((p) => p.manifest.id === entry.id)
+      expect(supportsSharedLobby(entry.id), entry.id).toBe(!plugin?.components?.Host)
       expect(plugin?.manifest.name).toBe(entry.name)
       expect(plugin?.manifest.version).toBe(entry.version)
       // A flagship is a manifest opt-in AND must ship a content pool (buildConfig),
@@ -23,16 +24,17 @@ describe('game catalog', () => {
 
   it("a catalog `pool` entry matches the plugin's contentPool + make block, and covers every deck-fed game", () => {
     for (const plugin of builtinPlugins) {
-      const entry = gameCatalog.find((g) => g.id === plugin.manifest.id)!
+      const entry = gameCatalog.find((g) => g.id === plugin.manifest.id)
+      if (!entry) throw new Error(`Missing game catalog entry for ${plugin.manifest.id}`)
       if (plugin.contentPool) {
         // Every deck-feedable plugin is advertised in the catalog (so MCP can find it).
         expect(entry.pool).toBeDefined()
-        expect(entry.pool!.deckKind).toBe(plugin.contentPool.deckKind)
+        expect(entry.pool?.deckKind).toBe(plugin.contentPool.deckKind)
         // The placeholder block is the game's make block (its first default round).
-        expect(entry.pool!.placeholderBlock).toBe(plugin.defaultConfig.rounds[0]!.block)
+        expect(entry.pool?.placeholderBlock).toBe(plugin.defaultConfig.rounds[0]?.block)
         // The answer columns the serve path withholds match the plugin's declaration, so
         // a typed pool deck can't leak answers (invariant #3).
-        expect(entry.pool!.answerColumns).toEqual(plugin.contentPool.answerColumns)
+        expect(entry.pool?.answerColumns).toEqual(plugin.contentPool.answerColumns)
       } else {
         expect(entry.pool).toBeUndefined()
       }

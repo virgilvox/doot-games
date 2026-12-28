@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /** Shareable detail page for a saved game: what it is, who can do what with it. */
-import { gameCatalog } from '@doot-games/games/catalog'
+import { gameCatalog, supportsSharedLobby } from '@doot-games/games/catalog'
 import { themeList } from '@doot-games/themes'
 import type { GameComposition } from '@doot-games/sdk'
 
+const tvMode = useRuntimeConfig().public.tvMode
 const route = useRoute()
 const id = computed(() => String(route.params.id))
 
@@ -165,6 +166,7 @@ async function remove() {
         </p>
         <div class="detail-actions">
           <NuxtLink :to="`/host/g/${game.id}`" class="btn btn-primary btn-lg">Host this game</NuxtLink>
+          <TvLaunch v-if="isOwner && tvMode && supportsSharedLobby(game.pluginId)" :game-id="game.id" />
           <NuxtLink v-if="isOwner" :to="`/editor/g/${game.id}`" class="btn btn-ghost btn-lg">Edit this game</NuxtLink>
           <button v-if="isOwner" class="btn btn-ghost btn-lg" :disabled="cloning" @click="fork">
             {{ cloning ? 'Copying…' : 'Duplicate' }}

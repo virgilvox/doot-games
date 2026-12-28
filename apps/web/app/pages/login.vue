@@ -18,6 +18,8 @@ const email = ref('')
 const password = ref('')
 const error = ref('')
 const busy = ref(false)
+const ready = ref(false)
+onMounted(() => { ready.value = true })
 // Carry a typed email over to the reset page so they don't retype it.
 const forgotLink = computed(() => (email.value ? { path: '/forgot-password', query: { email: email.value } } : '/forgot-password'))
 
@@ -29,10 +31,22 @@ async function submit() {
     mode.value === 'register'
       ? await authClient.signUp.email({ email: email.value, password: password.value, name: email.value.split('@')[0] || 'Player' })
       : await authClient.signIn.email({ email: email.value, password: password.value })
-  busy.value = false
   if (res.error) {
+    busy.value = false
     error.value = res.error.message ?? 'Something went wrong.'
     return
+  }
+  try {
+    const confirmed = await authClient.getSession({ query: { disableCookieCache: true } })
+    if (!confirmed.data?.user) {
+      error.value = 'Could not confirm your session. Open this page in your browser and allow cookies.'
+      return
+    }
+  } catch {
+    error.value = 'Could not verify your session. Check your connection and try again.'
+    return
+  } finally {
+    busy.value = false
   }
   await navigateTo(redirectTo.value)
 }
@@ -61,8 +75,8 @@ async function submit() {
         />
       </label>
       <NuxtLink v-if="mode === 'login'" class="linkbtn auth-forgot" :to="forgotLink">Forgot password?</NuxtLink>
-      <button class="btn btn-primary btn-lg btn-block" type="submit" :disabled="busy">
-        {{ busy ? 'Working…' : mode === 'login' ? 'Sign in' : 'Create account' }}
+      <button class="btn btn-primary btn-lg btn-block" type="submit" :disabled="!ready || busy">
+        {{ !ready ? 'Loading…' : busy ? 'Working…' : mode === 'login' ? 'Sign in' : 'Create account' }}
       </button>
       <p v-if="error" class="sf-error" role="alert">{{ error }}</p>
     </form>

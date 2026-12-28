@@ -139,6 +139,7 @@ export function useDootRoom(options: UseDootRoomOptions) {
 
     // host actions
     host: {
+      prepareLobby: (game: Parameters<RoomRuntime['prepareLobby']>[0]) => runtime.prepareLobby(game),
       loadGame: (game: Parameters<RoomRuntime['loadGame']>[0]) => runtime.loadGame(game),
       start: () => runtime.start(),
       openVoting: () => runtime.openVoting(),
