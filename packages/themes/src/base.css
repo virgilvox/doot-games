@@ -26,6 +26,8 @@ body {
     radial-gradient(820px 520px at -8% 12%, color-mix(in srgb, var(--c4) 20%, transparent), transparent 60%),
     radial-gradient(700px 600px at 50% 120%, color-mix(in srgb, var(--c2) 16%, transparent), transparent 60%),
     var(--bg, #fbf1e4);
+  /* Older Cast receivers discard the entire gradient declaration without color-mix. */
+  background-color: var(--bg, #fbf1e4);
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
   min-height: 100dvh;

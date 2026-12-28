@@ -10,6 +10,7 @@ import type { GameComposition, GamePlugin, RoundInstance, ScorePlayer } from '@d
 import { AudioClip, ControlBar, CountdownRing, DButton, Icon, MediaFrame, RoomTicket, RosterChips, StandingsPeek, type StageSfx, createStageSfx } from '@doot-games/ui'
 import type { StandardResults } from '@doot-games/sdk'
 import { type Ref, computed, inject, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
+import { hostControls, nextResult } from './hostControls'
 import GameResults from './GameResults.vue'
 import type { FilterTier } from './contentFilter'
 import { type ScoreGameContext, getBlock, roundsMissingAnswerKey, scoreGame } from './derive'
@@ -98,7 +99,10 @@ function autoBalance() {
   const names = teams.value
   if (!names.length) return
   // Round-robin across the teams in roster order, so the split is even.
-  room.players.value.forEach((p, i) => room.host.assignTeam(p.id, names[i % names.length]!))
+  room.players.value.forEach((p, i) => {
+    const team = names[i % names.length]
+    if (team !== undefined) room.host.assignTeam(p.id, team)
+  })
 }
 
 // P4B (lobby control): "let the crowd's votes count" on scored judge rounds. Shown
@@ -596,6 +600,62 @@ watch(
   { immediate: true },
 )
 
+const publishControl = inject(hostControls, null)
+const activeAction = computed(() => {
+  if (room.phase.value !== 'active') return
+  const phase = state.value
+  if (isSolo.value && phase !== 'reveal') return
+  if (isDisplay.value) return { label: isLast.value ? 'Final results' : 'Next →', apply: advanceDisplay }
+  if (room.host.can('open')) return { label: isMakeRound.value ? 'Collect answers' : 'Open voting', apply: () => room.host.openVoting() }
+  if (room.host.can('lock')) return { label: isMakeRound.value ? 'Lock answers' : 'Lock voting', apply: () => room.host.lock() }
+  if (room.host.can('reveal')) return isMakeRound.value
+    ? { label: 'Start the vote →', apply: startVote }
+    : { label: 'Reveal', apply: () => room.host.reveal() }
+  if (phase === 'reveal') return isLast.value
+    ? { label: 'Final results', apply: finish }
+    : { label: 'Next round', apply: () => room.host.next() }
+})
+
+const lobbyRequirement = computed(() => {
+  if (!publishControl || room.phase.value !== 'lobby') return
+  const { minPlayers, maxPlayers } = props.plugin.manifest
+  const count = room.players.value.length
+  const limit = Math.min(maxPlayers ?? Number.POSITIVE_INFINITY, playerCap.value ?? Number.POSITIVE_INFINITY)
+  if (count > limit) return `This game supports up to ${limit} players. Choose another game or start a new room.`
+  if (minPlayers && count < minPlayers) return `Waiting for ${minPlayers - count} more to join.`
+})
+
+if (publishControl) {
+  const pageResults = shallowRef<() => void>()
+  provide(nextResult, pageResults)
+  const action = computed(() => {
+    if (!room.connected.value || lobbyRequirement.value) return
+    if (room.phase.value === 'lobby' && config.value) return { label: 'Start game', apply: startGame }
+    if (room.phase.value === 'results' && room.results.value) {
+      return pageResults.value
+        ? { label: 'Next result', apply: pageResults.value }
+        : { label: 'Play again', apply: playAgain }
+    }
+    return activeAction.value
+  })
+  // Read progress on each display poll without invalidating the current action.
+  function progress() {
+    const n = room.players.value.length
+    if (room.phase.value === 'lobby') return `${n} ${n === 1 ? 'player' : 'players'} in the lobby`
+    if (room.phase.value === 'results') return 'Final results'
+    if (isDisplay.value) return 'Slide'
+    const detail = answering.value && lockCount.value.total
+      ? `${lockCount.value.locked} of ${lockCount.value.total} locked in`
+      : stateLabel.value
+    return `Round ${playableIndex.value + 1} of ${playableTotal.value} · ${detail}`
+  }
+  // Consecutive slides can have the same label. Invalidate the previous callback
+  // on every round transition, including automatic transitions.
+  watch([action, index, state, room.code, lobbyRequirement], () => {
+    publishControl({ progress, room: room.code.value, requirement: lobbyRequirement.value, ...action.value })
+  }, { immediate: true })
+}
+
 // Apply a delegated player's drive intent through the SAME handlers the host
 // buttons use, so "Final results" still scores and a make round still skips its
 // empty reveal. Watch the command nonce so each intent fires exactly once, and
@@ -676,7 +736,7 @@ watch(
   <!-- LOBBY -->
   <div v-if="room.phase.value === 'lobby'" class="lobby" @pointerdown="armSfx">
     <section class="panel ticket-card">
-      <RoomTicket :code="room.code.value" :url="joinUrl" :qr-size="viewH >= 1000 ? 232 : 168" />
+      <RoomTicket :readonly="!!publishControl" :code="room.code.value" :url="joinUrl" :qr-size="viewH >= 1000 ? 232 : 168" />
     </section>
     <section class="panel roster-card">
       <div class="lobby-head">
@@ -692,7 +752,7 @@ watch(
             the editor, then host again.
           </span>
         </p>
-        <details v-if="scoringLines.length" class="lobby-scoring">
+        <details v-if="scoringLines.length && !publishControl" class="lobby-scoring">
           <summary>How scoring works</summary>
           <ul>
             <li v-for="(line, i) in scoringLines" :key="i">{{ line }}</li>
@@ -705,8 +765,8 @@ watch(
           {{ room.players.value.length }} joined<template v-if="room.audienceCount.value > 0"> · {{ room.audienceCount.value }} watching</template>
         </span>
       </div>
-      <RosterChips :players="room.players.value" :teams="teams" :max="rosterMax" kickable @kick="kick" />
-      <div v-if="roundConfig" class="round-pick">
+      <RosterChips :players="room.players.value" :teams="teams" :max="rosterMax" :kickable="!publishControl" @kick="kick" />
+      <div v-if="roundConfig && !publishControl" class="round-pick">
         <span class="kicker">{{ roundConfig.label }}</span>
         <div class="round-opts" role="group" :aria-label="roundConfig.label">
           <button
@@ -722,7 +782,7 @@ watch(
           </button>
         </div>
       </div>
-      <details class="lobby-advanced">
+      <details v-if="!publishControl" class="lobby-advanced">
         <summary class="lobby-advanced-sum">Adjust for tonight</summary>
       <div class="cap-pick">
         <label class="cap-row">
@@ -823,7 +883,7 @@ watch(
         </select>
       </div>
       </details>
-      <div class="cohost-pick">
+      <div v-if="!publishControl" class="cohost-pick">
         <span class="kicker">Who drives the game</span>
         <select
           class="cohost-select"
@@ -843,11 +903,12 @@ watch(
           <span>Let the first to join drive</span>
         </label>
       </div>
-      <div class="lobby-actions">
+      <div v-if="!publishControl" class="lobby-actions">
         <DButton variant="primary" size="lg" :disabled="!config" @click="startGame">
           Start game
         </DButton>
       </div>
+      <p v-if="lobbyRequirement" role="status">{{ lobbyRequirement }}</p>
       <p v-if="startError" class="lobby-warn" role="alert">
         <Icon name="flag" :size="16" />
         <span><b>The game could not start.</b> {{ startError }}</span>
@@ -869,7 +930,7 @@ watch(
     />
     <!-- What next (host controls). Plain links/reload so the engine package stays
          router-free; "Play again" reloads to spin up a fresh room of this game. -->
-    <div v-if="!sessionMode" class="results-next">
+    <div v-if="!sessionMode && !publishControl" class="results-next">
       <button type="button" class="btn btn-primary btn-lg" @click="playAgain">Play again</button>
       <button v-if="hostNewRoom" type="button" class="btn btn-ghost btn-lg" @click="hostNewRoom">New room</button>
       <a class="btn btn-ghost btn-lg" href="/explore">Pick another game</a>
@@ -932,7 +993,7 @@ watch(
       </div>
     </div>
 
-    <div v-if="driverName" class="driving-note">
+    <div v-if="driverName && !publishControl" class="driving-note">
       <span class="dn-label"><Icon name="mc" :size="16" /> {{ driverName }} is driving from their phone</span>
       <button type="button" class="take-back" @click="room.host.setDriver(null)">Take back</button>
     </div>
@@ -965,29 +1026,11 @@ watch(
       :total="answering && !isDisplay ? lockCount.total : 0"
     >
       <CountdownRing v-if="countdown" :remaining="countdown.remaining" :total="countdown.total" />
-      <!-- Display blocks: one button advances past the slide. -->
-      <DButton v-if="isDisplay" variant="primary" size="lg" @click="advanceDisplay()">
-        {{ isLast ? 'Final results' : 'Next →' }}
+      <DButton v-if="!publishControl && activeAction" :variant="state === 'open' && !isDisplay ? undefined : 'primary'"
+        :size="state === 'open' || (state === 'locked' && !isMakeRound) ? undefined : 'lg'"
+        @click="activeAction.apply()">
+        {{ activeAction.label }}
       </DButton>
-      <DButton v-else-if="room.host.can('open')" variant="primary" size="lg" @click="room.host.openVoting()">
-        {{ isMakeRound ? 'Collect answers' : 'Open voting' }}
-      </DButton>
-      <DButton v-else-if="room.host.can('lock')" @click="room.host.lock()">
-        {{ isMakeRound ? 'Lock answers' : 'Lock voting' }}
-      </DButton>
-      <!-- Make round: skip the empty reveal, go straight to the vote. -->
-      <DButton v-else-if="room.host.can('reveal') && isMakeRound" variant="primary" size="lg" @click="startVote()">
-        Start the vote →
-      </DButton>
-      <DButton v-else-if="room.host.can('reveal')" variant="primary" @click="room.host.reveal()">
-        Reveal
-      </DButton>
-      <template v-else-if="state === 'reveal'">
-        <DButton v-if="!isLast" variant="primary" size="lg" @click="room.host.next()">
-          Next round
-        </DButton>
-        <DButton v-else variant="primary" size="lg" @click="finish()">Final results</DButton>
-      </template>
     </ControlBar>
   </div>
 

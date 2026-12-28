@@ -7,6 +7,15 @@
  */
 import type { DeckKind } from '@doot-games/sdk'
 
+// Dedicated hosts own state outside the shared room lifecycle.
+const dedicatedHosts = new Set([
+  'bingo', 'call-it', 'circuit-cypher', 'open-mic', 'quiz-or-die', 'truth-or-share',
+  'pit-party', 'retro-arcade',
+])
+export function supportsSharedLobby(id: string) {
+  return isKnownPlugin(id) && !dedicatedHosts.has(id)
+}
+
 export interface GameCatalogEntry {
   id: string
   name: string
@@ -150,7 +159,7 @@ export function redactDecks(
       const leaf = fieldPath.split('.').pop() ?? fieldPath
       if (leaf in rule) {
         if (!secret.has(ref.deck)) secret.set(ref.deck, new Set())
-        secret.get(ref.deck)!.add(ref.column)
+        secret.get(ref.deck)?.add(ref.column)
       }
     }
   }
@@ -159,7 +168,7 @@ export function redactDecks(
   const poolAnswers = pluginId ? gameCatalog.find((g) => g.id === pluginId)?.pool?.answerColumns : undefined
   if (poolAnswers?.length && decks.pool) {
     if (!secret.has('pool')) secret.set('pool', new Set())
-    for (const c of poolAnswers) secret.get('pool')!.add(c)
+    for (const c of poolAnswers) secret.get('pool')?.add(c)
   }
   if (secret.size === 0) return decks
   const out: Record<string, RedactDeckUse> = {}

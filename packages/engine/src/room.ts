@@ -1363,7 +1363,7 @@ export class RoomRuntime {
    *  reconnecting player keeps it. Updates local state at once for a snappy UI. */
   setTeam(team: string | null): void {
     if (this.me.role !== 'player') return
-    const value = team && team.length ? team : ''
+    const value = team?.length ? team : ''
     const prev = this.playersMap.get(this.me.id)
     this.rosterVersion++ // the memoized roster must see the new team at once
     this.playersMap.set(this.me.id, {
@@ -1584,6 +1584,22 @@ export class RoomRuntime {
 
   // ---- host actions --------------------------------------------------------
 
+  /** Return an existing group to a clean lobby before starting another game. */
+  prepareLobby(game: LoadedGame): void {
+    this.assertHost()
+    this.assertConfigBroadcastable(game.publishConfig ?? game.config)
+    this.state = { ...INITIAL_STATE, round: { ...INITIAL_STATE.round } }
+    this.publishRoundPointer()
+    this.clearPreviousRun(this.game?.rounds.length ?? 0)
+    this.publish(addr.config(this.room), null)
+    this.setDriver(null)
+    for (const [pid, player] of this.playersMap) {
+      if (player.team) this.assignTeam(pid, null)
+    }
+    this.loadGame(game)
+    this.settleRoundPointer()
+  }
+
   /** Load the (already answer-stripped) game definition before starting. */
   loadGame(game: LoadedGame): void {
     this.assertHost()
@@ -1638,7 +1654,7 @@ export class RoomRuntime {
    *  Publishes the driver so that player's phone shows the advance controls. */
   setDriver(pid: string | null): void {
     this.assertHost()
-    this.driverPid = pid && pid.length ? pid : null
+    this.driverPid = pid?.length ? pid : null
     this.publish(addr.controlDriver(this.room), this.driverPid ?? '')
     // Wipe any retained drive command and reset the dedup state. Every published
     // value is retained on the relay with a long TTL, so without this the LAST
@@ -1657,7 +1673,7 @@ export class RoomRuntime {
     this.assertHost()
     const base = this.meta ?? this.game?.meta
     if (!base) return
-    const teams = names && names.length ? names : undefined
+    const teams = names?.length ? names : undefined
     this.meta = { ...base, teams }
     if (this.game) this.game = { ...this.game, meta: this.meta }
     this.publish(addr.meta(this.room), this.meta as unknown as RelayValue)
@@ -1682,7 +1698,7 @@ export class RoomRuntime {
    *  host's own team subscription folds it back into the roster. */
   assignTeam(pid: string, team: string | null): void {
     this.assertHost()
-    this.publish(addr.playerTeam(this.room, pid), team && team.length ? team : '')
+    this.publish(addr.playerTeam(this.room, pid), team?.length ? team : '')
   }
 
   start(): void {

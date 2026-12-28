@@ -9,7 +9,7 @@
 import { computed, ref } from 'vue'
 import QrCode from './QrCode.vue'
 
-const props = withDefaults(defineProps<{ code: string; url: string; showQr?: boolean; qrSize?: number }>(), {
+const props = withDefaults(defineProps<{ readonly?: boolean; code: string; url: string; showQr?: boolean; qrSize?: number }>(), {
   showQr: true,
   qrSize: 168,
 })
@@ -52,7 +52,7 @@ async function copyLink() {
       <div class="big-code mono">{{ code }}</div>
       <div class="join-actions">
         <span class="url mono">{{ displayUrl }}</span>
-        <button type="button" class="copy-btn" @click="copyLink">
+        <button v-if="!readonly" type="button" class="copy-btn" @click="copyLink">
           {{ copied ? 'Copied!' : 'Copy link' }}
         </button>
       </div>
